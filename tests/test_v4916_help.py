@@ -67,3 +67,14 @@ def test_the_manual_is_written_in_both_languages():
     d = dictionary()
     missing = [s for s in said if s not in d]
     assert not missing, missing
+
+def test_the_template_box_takes_the_whole_row():
+    """It kept the browser's default width, so on a wide window the hint sat
+    beside it and the template was cut at "%(id)s].%(" (2026-11-29)."""
+    assert 'class="field tplfield"' in HTML
+    css = (WEB / "style.css").read_text(encoding="utf-8")
+    block = re.search(r'\.tplfield > input\[type="text"\] \{(.*?)\}', css, re.S)
+    assert block, "the template field lost its rule"
+    rule = block.group(1)
+    assert "display: block" in rule
+    assert "width: 100%" in rule

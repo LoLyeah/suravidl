@@ -629,6 +629,15 @@ main { display: block; padding: 18px 20px 110px; }
   text-transform: uppercase; color: var(--muted);
 }
 .lbl .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* the template field is one column: a full-width box, the hint under it, the
+   manual under that. The input kept the browser's default width, so on a wide
+   window the hint sat beside it and the template was cut at "%(id)s].%("
+   (v0.49.17) */
+.tplfield > input[type="text"] {
+  display: block; width: 100%; box-sizing: border-box;
+}
+.tplfield > .muted.small { display: block; margin-top: 7px; }
+.tplfield > .muted.small code { overflow-wrap: anywhere; }
 /* a field's own manual: the label row holds the "?" that opens it (v0.49.16) */
 .lblrow { display: flex; align-items: baseline; gap: 8px; }
 .lblrow .lbl { margin-bottom: 6px; }
