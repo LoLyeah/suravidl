@@ -138,3 +138,16 @@ def test_a_page_copy_that_is_also_silent_is_not_taken(tmp_path, monkeypatch):
     assert mgr._retry_with_page(job, {}, silent.parent) is False
     assert job["filepath"] == str(silent)      # the picture is still the file
     assert not also_silent.exists()            # the rejected copy is cleaned up
+
+def test_a_source_that_declares_no_audio_is_not_retried(tmp_path):
+    """A muted clip is not a broken download: the retry would cost a request
+    to prove what the site already said (Neon, round two)."""
+    says = jobs_mod.declares_no_audio
+    assert says({"acodec": "none"}) is True
+    assert says({"formats": [{"acodec": "none"}, {"acodec": "none"}]}) is True
+    # one format carrying sound means the video has sound
+    assert says({"formats": [{"acodec": "none"}, {"acodec": "aac"}]}) is False
+    assert says({"acodec": "aac"}) is False
+    # unknown is not silent: a missing field must keep the retry
+    assert says({}) is False
+    assert says(None) is False

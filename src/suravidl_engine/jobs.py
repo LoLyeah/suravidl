@@ -436,6 +436,24 @@ def _drop_subtitles(opts: dict) -> None:
             opts.pop("postprocessors", None)
 
 
+def declares_no_audio(info: dict | None) -> bool:
+    """Does the site itself say this video has no sound track?
+
+    A muted clip — a GIF, a silent screen recording — is not a broken
+    download, and retrying it through the page would spend a request to prove
+    what the site already said. Only an explicit "none" counts: a missing
+    field is unknown, and unknown must keep the retry.
+    """
+    if not isinstance(info, dict):
+        return False
+    if str(info.get("acodec") or "").lower() == "none":
+        return True
+    formats = info.get("formats") or []
+    return bool(formats) and all(
+        str((f or {}).get("acodec") or "none").lower() == "none"
+        for f in formats)
+
+
 class JobManager:
     def __init__(self, download_dir, db_path=None, max_concurrent: int = 2,
                  auto_resume: bool = False, cookie_session=None,
@@ -2414,14 +2432,19 @@ class JobManager:
                 probe = self._probe_file(job.get("filepath"))
                 if probe is not None:
                     if not probe["audio"]:
-                        retried_probe: list = []
-                        if self._retry_with_page(job, opts, target_dir,
-                                                 _probe_out=retried_probe):
-                            probe = (retried_probe[0] if retried_probe
-                                     else self._probe_file(job.get("filepath")))
+                        if declares_no_audio(info):
+                            # the site said so before we asked: a muted clip
+                            # is not a failed download
+                            self._note(job, "this video has no sound track")
                         else:
-                            self._note(job, "downloaded without sound — the "
-                                            "site served a picture-only file")
+                            retried_probe: list = []
+                            if self._retry_with_page(job, opts, target_dir,
+                                                     _probe_out=retried_probe):
+                                probe = (retried_probe[0] if retried_probe
+                                         else self._probe_file(job.get("filepath")))
+                            else:
+                                self._note(job, "downloaded without sound — the "
+                                                "site served a picture-only file")
                     if probe is not None:
                         try:
                             expected = float((info or {}).get("duration") or 0)
