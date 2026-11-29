@@ -934,7 +934,28 @@ const STRINGS = { en: {}, id: {
   "yt-dlp log": "log yt-dlp",
   "Refresh": "Muat ulang",
   "nothing logged yet — turn on Verbose log for the deep one": "belum ada catatan — nyalakan Verbose log untuk versi detailnya",
-  "could not read the log: {msg}": "tidak bisa membaca log: {msg}"
+  "could not read the log: {msg}": "tidak bisa membaca log: {msg}",
+  "what can go in the template": "apa saja yang bisa ditulis di templat",
+  "The name is built from what the site says about the video. These are the fields worth knowing.":
+    "Nama file disusun dari info yang diberikan situs tentang videonya. Ini kolom yang perlu diketahui.",
+  "the video's title": "judul video",
+  "who posted it": "siapa yang mengunggahnya",
+  "the channel, when the site names one": "kanal, kalau situs menyebutkannya",
+  "the site's own id — what keeps two videos with the same title apart":
+    "id dari situs — inilah yang membedakan dua video berjudul sama",
+  "the file extension (required)": "ekstensi file (wajib)",
+  "the date it was posted, as YYYYMMDD": "tanggal unggah, format YYYYMMDD",
+  "the picture size, like 1920x1080": "ukuran gambar, misalnya 1920x1080",
+  "the length in seconds": "durasi dalam detik",
+  "its place in a playlist": "posisinya di dalam playlist",
+  "the playlist it came from": "nama playlist asalnya",
+  "Shaping a field": "Membentuk kolom",
+  "cut the title to 100 bytes": "potong judul jadi 100 byte",
+  "cut it to 40 characters": "potong jadi 40 karakter",
+  "a folder inside the download folder, created if missing":
+    "folder di dalam folder unduhan, dibuat kalau belum ada",
+  "Without %(id)s, a collision with a different video gets the id slipped in before the extension, so nothing is overwritten.":
+    "Tanpa %(id)s, benturan nama dengan video lain akan disisipi id sebelum ekstensi, jadi tidak ada yang tertimpa."
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1687,6 +1708,13 @@ async function setLanguage(lang) {
     LANG = s.language === "id" ? "id" : "en";
     applyLanguageChrome();
     relabelUI();
+    // the manual is built on open, so drop it and let it rebuild in the new
+    // language; if it is on screen, rebuild it now rather than blank it
+    const hp = $("tplHelpBox");
+    if (hp) {
+      hp.replaceChildren();
+      if (!hp.classList.contains("hidden")) fillTemplateHelp();
+    }
     toast(t("Language: {name}",
             { name: s.language === "id" ? "Indonesia" : "English" }), "info");
   } catch (e) {
@@ -6211,6 +6239,64 @@ document.querySelectorAll("#schemeSwatches .swatch").forEach((b) => {
 });
 const langSel = $("setLang");
 if (langSel) langSel.onchange = () => setLanguage(langSel.value);
+/* ---------- the template's own manual (v0.49.16) ---------- */
+// the field said "must contain %(ext)s" and left the rest to a search engine.
+// The grammar is yt-dlp's: anything it knows about the video can be used.
+const TPL_HELP = [
+  ["%(title)s", "the video's title"],
+  ["%(uploader)s", "who posted it"],
+  ["%(channel)s", "the channel, when the site names one"],
+  ["%(id)s", "the site's own id — what keeps two videos with the same title apart"],
+  ["%(ext)s", "the file extension (required)"],
+  ["%(upload_date)s", "the date it was posted, as YYYYMMDD"],
+  ["%(resolution)s", "the picture size, like 1920x1080"],
+  ["%(duration)s", "the length in seconds"],
+  ["%(playlist_index)s", "its place in a playlist"],
+  ["%(playlist_title)s", "the playlist it came from"],
+];
+const TPL_SHAPES = [
+  ["%(title).100B", "cut the title to 100 bytes"],
+  ["%(title).40s", "cut it to 40 characters"],
+  ["channel/%(title)s.%(ext)s", "a folder inside the download folder, created if missing"],
+];
+
+function tplHelpList(rows) {
+  const list = el("dl", "hplist");
+  for (const [code, what] of rows) {
+    const row = el("div", "hprow");
+    row.append(el("dt", "", code), el("dd", "", t(what)));
+    list.append(row);
+  }
+  return list;
+}
+
+function fillTemplateHelp() {
+  const box = $("tplHelpBox");
+  if (!box || box.childElementCount) return;      // built once per language
+  box.append(
+    el("p", "hp-title", t("The name is built from what the site says about the video. These are the fields worth knowing.")),
+    tplHelpList(TPL_HELP),
+    el("p", "hp-sub", t("Shaping a field")),
+    tplHelpList(TPL_SHAPES),
+    el("p", "hp-note", t("Without %(id)s, a collision with a different video gets the id slipped in before the extension, so nothing is overwritten.")),
+  );
+}
+
+const tplHelpBtn = $("tplHelp");
+if (tplHelpBtn) {
+  tplHelpBtn.onclick = () => {
+    fillTemplateHelp();
+    const open = $("tplHelpBox").classList.toggle("hidden") === false;
+    tplHelpBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  document.addEventListener("keydown", (e) => {
+    const box = $("tplHelpBox");
+    if (e.key !== "Escape" || !box || box.classList.contains("hidden")) return;
+    box.classList.add("hidden");
+    tplHelpBtn.setAttribute("aria-expanded", "false");
+    tplHelpBtn.focus();
+  });
+}
 wireMotionNote();
 
 /** The settings form as an API payload — ONE builder, two readers: Save

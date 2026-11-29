@@ -629,6 +629,31 @@ main { display: block; padding: 18px 20px 110px; }
   text-transform: uppercase; color: var(--muted);
 }
 .lbl .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* a field's own manual: the label row holds the "?" that opens it (v0.49.16) */
+.lblrow { display: flex; align-items: baseline; gap: 8px; }
+.lblrow .lbl { margin-bottom: 6px; }
+.help {
+  width: 18px; height: 18px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--line); background: transparent;
+  color: var(--muted); font-size: 11px; font-weight: 700; line-height: 16px;
+  text-align: center; transform: translateY(1px);
+}
+.help:focus-visible { color: var(--text); border-color: var(--muted); }
+@media (hover: hover) { .help:hover { color: var(--text); border-color: var(--muted); } }
+.help[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.helppanel {
+  margin-top: 10px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--line-soft);
+  font-size: 12.5px; color: var(--text);
+}
+.helppanel .hp-title { margin: 0 0 10px; color: var(--muted); }
+.helppanel .hp-sub { margin: 12px 0 6px; color: var(--muted); font-weight: 600; }
+.helppanel .hp-note { margin: 10px 0 0; color: var(--muted); }
+.hplist { margin: 0; display: grid; gap: 5px; }
+.hplist .hprow { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 10px; }
+.hplist dt { font-family: "Martian Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--accent); }
+.hplist dd { margin: 0; color: var(--muted); }
 .hint { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
 .msg { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .msg.bad { color: var(--err); }
