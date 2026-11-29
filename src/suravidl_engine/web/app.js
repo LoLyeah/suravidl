@@ -955,7 +955,10 @@ const STRINGS = { en: {}, id: {
   "a folder inside the download folder, created if missing":
     "folder di dalam folder unduhan, dibuat kalau belum ada",
   "Without %(id)s, a collision with a different video gets the id slipped in before the extension, so nothing is overwritten.":
-    "Tanpa %(id)s, benturan nama dengan video lain akan disisipi id sebelum ekstensi, jadi tidak ada yang tertimpa."
+    "Tanpa %(id)s, benturan nama dengan video lain akan disisipi id sebelum ekstensi, jadi tidak ada yang tertimpa.",
+  "waiting for space": "menunggu ruang kosong",
+  "The disk is full — {free} free in {dir}, {needed} needed. Downloads continue by themselves once space is free.":
+    "Disk penuh — tersisa {free} di {dir}, butuh {needed}. Unduhan akan lanjut otomatis setelah ada ruang kosong."
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1161,6 +1164,7 @@ let QUALITY_EST = {};   // v0.40.5: per-probe sizes, keyed by quality chip
 let LAST_PROBE = null;  // {url, info} — the on-deck readout, for relabelling
 let LAST_FAIL = null;   // {msg, detail} — the last probe failure, same reason
 let LAST_JOBS = [];     // the last queue snapshot (the bins rail replays it)
+let LAST_DISK = null;     // the last /health disk reading, for relabelling
 
 function armTake(pick, label, btn) {
   if (!pick) return;
@@ -1747,6 +1751,7 @@ function relabelUI() {
                                        $("url").value.trim());
   else if (SCOPE_LAST) setScopes(SCOPE_LAST.state, SCOPE_LAST.read);
   renderBins(LAST_JOBS);
+  renderDiskBanner(LAST_DISK, LAST_JOBS);
   forceQueueRepaint();
   const pd = $("probeDetails");
   if (pd && !pd.classList.contains("hidden")) {
@@ -3121,7 +3126,9 @@ function progressPct(j) {
 }
 
 function jobSig(j) {
-  return j.status + "|" + (j.filepath ? "p" : "") + "|" + (j.error ? "e" : "");
+  return j.status + "|" + (j.paused_reason || "") + "|" +
+    (j.filepath ? "p" : "") + "|" + (j.error ? "e" : "") + "|" +
+    (j.note || "");
 }
 
 function metaParts(j) {
@@ -3598,7 +3605,8 @@ function jobRow(j) {
   const pillWord = j.live
     ? (j.status === "downloading" ? t("recording")
       : j.status === "paused" ? t("recorded (stopped)") : t(j.status))
-    : t(j.status);
+    : (j.status === "paused" && j.paused_reason === "disk"
+      ? t("waiting for space") : t(j.status));
   top.append(title, el("span", "pill " + j.status, pillWord));
   // v0.47.10 "the trim": the FILED stamp is gone — it was drawn on exactly
   // the rows the COMPLETED pill already names, so every row said it twice
@@ -3874,6 +3882,12 @@ function jobRow(j) {
       hint.append(document.createTextNode(j.note));
       row.append(hint);
     }
+  } else if (j.note) {
+    // a disk-paused row before any file exists still carries its reason
+    const hint = el("div", "jobhint");
+    hint.append(ico("info"));
+    hint.append(document.createTextNode(j.note));
+    row.append(hint);
   }
 
   if (j.raw_args) {
@@ -4292,6 +4306,44 @@ function renderBins(list) {
 
 let JOBS_ACTIVE_NOW = false;   // did the last poll see work in flight?
 
+function formatDiskFree(bytes) {
+  if (bytes == null) return "?";
+  if (bytes >= 1024 ** 3) return (bytes / (1024 ** 3)).toFixed(1) + " GB";
+  return Math.max(0, Math.floor(bytes / (1024 ** 2))) + " MB";
+}
+
+function formatDiskNeeded(bytes) {
+  if (bytes == null) return "?";
+  if (bytes < 100 * 1024 * 1024) return Math.max(0, Math.floor(bytes / (1024 ** 2))) + " MB";
+  return (bytes / (1024 ** 3)).toFixed(1) + " GB";
+}
+
+function renderDiskBanner(disk, jobs) {
+  const banner = $("diskBanner");
+  if (!banner) return;
+  if (!disk || !disk.blocked) {
+    banner.classList.add("hidden");
+    banner.textContent = "";
+    delete banner.dataset.sig;
+    return;
+  }
+  const paused = (jobs || []).find((j) => j.status === "paused" && j.paused_reason === "disk");
+  const dir = (paused && paused.download_dir) || CFG.downloadDir || "";
+  const msg = t(
+    "The disk is full — {free} free in {dir}, {needed} needed. Downloads continue by themselves once space is free.",
+    {
+      free: formatDiskFree(disk.free_bytes),
+      dir: dir,
+      needed: formatDiskNeeded(disk.floor_bytes),
+    },
+  );
+  if (banner.dataset.sig !== msg) {
+    banner.dataset.sig = msg;
+    banner.textContent = msg;
+  }
+  banner.classList.remove("hidden");
+}
+
 async function refreshJobs() {
   if (document.hidden) return;   // a hidden page keeps its last snapshot;
   // the visibilitychange below re-syncs the moment it is looked at again
@@ -4299,9 +4351,15 @@ async function refreshJobs() {
   JOBS_BUSY = true;           // must never repaint newer state
   const seq = ++JOBS_SEQ;
   try {
-    const { jobs } = await api("/jobs");
+    const [{ jobs }, health] = await Promise.all([
+      api("/jobs"),
+      fetch("/health", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
     if (seq !== JOBS_SEQ) return;
     JOBS_FAILS = 0;
+    LAST_JOBS = jobs;
+    LAST_DISK = (health && health.disk) || null;
+    renderDiskBanner(LAST_DISK, jobs);
     JOBS_ACTIVE_NOW = jobs.some((j) => ACTIVE.has(j.status));
     renderQueueBadge(jobs);
     renderQueueActions(jobs);
@@ -6352,6 +6410,7 @@ function saveSettings() {
   }).then((s) => {
     SETTINGS_SNAPSHOT = s;   // the preset diff reads this
     markSettingsDirty(false);  // the form was accepted as-is
+    CFG.downloadDir = s.download_dir || CFG.downloadDir;
     renderWhere(s.download_dir);
     // the engine clamps (0 -> 1, junk refused): show what it actually stored
     $("setConc").value = s.max_concurrent;

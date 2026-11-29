@@ -611,7 +611,8 @@ def create_app(download_dir, auth_token: str | None = None,
         # clocks, and "silently older half" was the source of three separate
         # support rounds.
         return {"ok": True, "version": __version__, "api": API_LEVEL,
-                "min_extension": MIN_EXTENSION, "features": FEATURES}
+                "min_extension": MIN_EXTENSION, "features": FEATURES,
+                "disk": manager.disk_status()}
 
     # -- the handshake (unreleased) --------------------------------------
     def _ext_version(request: Request) -> str:

@@ -113,12 +113,13 @@ def test_diagnostics_keeps_hosts_and_drops_queries(tmp_path, server):
     assert "should-not-appear" not in json.dumps(d)
 
 
-def test_a_full_drive_is_refused_at_the_door(tmp_path, monkeypatch):
+def test_a_full_drive_pauses_at_the_door(tmp_path, monkeypatch):
     Usage = namedtuple("usage", "total used free")
     monkeypatch.setattr(jobs_mod.shutil, "disk_usage",
                         lambda _p: Usage(10**9, 10**9, 100 * 1024 * 1024))
     mgr = jobs_mod.JobManager(download_dir=tmp_path / "dl",
                               db_path=str(tmp_path / "jobs.db"))
-    with pytest.raises(ValueError) as err:
-        mgr.create("https://example.com/v.mp4")
-    assert "MB free" in str(err.value)
+    job = mgr.create("https://example.com/v.mp4")
+    assert job["status"] == "paused"
+    assert job["paused_reason"] == "disk"
+    assert "MB free" in (job.get("note") or "")

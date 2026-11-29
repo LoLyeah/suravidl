@@ -17,10 +17,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 
 
-def test_the_notes_still_carry_this_release():
+def test_the_gate_has_left_the_rolling_card():
+    # ten entries only: 0.49.6 was retired when 0.49.16 landed. What must not
+    # retire is the behaviour — the tests below pin it directly.
     assert len(ENTRIES) == 10
-    assert any(e["version"] == "0.49.6" and e["title"].lower() == "the gate"
-               for e in ENTRIES)
+    assert all(e["version"] != "0.49.6" for e in ENTRIES)
 
 
 def test_a_refused_link_arms_the_gate():

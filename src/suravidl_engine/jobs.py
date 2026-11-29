@@ -20,9 +20,98 @@ from pathlib import Path
 
 log = logging.getLogger("suravidl.jobs")
 
-# A download that cannot start beats one that dies at 97%: below this much
-# free space a job is refused at the door, in words a person can act on.
+# below this much free space, jobs pause for disk instead of running into a
+# wall; unknown totals stay at this floor and never guess.
 DISK_FLOOR_BYTES = 300 * 1024 * 1024
+
+_DISK_ERROR_RE = re.compile(
+    r"no space left on device|errno 28|\[errno 28\]", re.IGNORECASE
+)
+
+_MUX_PPS = frozenset({
+    "FFmpegMerger",
+    "FFmpegVideoRemuxer",
+    "FFmpegVideoConvertor",
+    "FFmpegExtractAudio",
+    "FFmpegEmbedSubtitle",
+    "FFmpegMetadata",
+    "FFmpegFixupStretched",
+    "FFmpegFixupM4a",
+    "FFmpegFixupM3u8",
+})
+
+
+class _DiskFull(Exception):
+    """Raised mid-run when free space drops below what the step needs."""
+
+    def __init__(self, needed: int, free: int | None):
+        super().__init__("disk full")
+        self.needed = int(needed)
+        self.free = free
+
+
+def _disk_free(path: Path | str) -> int | None:
+    """Free bytes for `path`, walking up only if `path` does not exist yet."""
+    p = Path(str(path))
+    try:
+        return shutil.disk_usage(str(p)).free
+    except OSError:
+        for parent in p.parents:
+            if parent.exists():
+                try:
+                    return shutil.disk_usage(str(parent)).free
+                except OSError:
+                    return None
+        return None
+
+
+def _fmt_free(n: int) -> str:
+    """Plain-word free space, matching the queue banner."""
+    if n < 1024 ** 3:
+        return f"{max(0, int(n)) // (1024 ** 2)} MB"
+    return f"{n / (1024 ** 3):.1f} GB"
+
+
+def _fmt_needed(n: int) -> str:
+    """Plain-word required space (0.3 GB for the 300 MB floor)."""
+    if n < 100 * 1024 * 1024:
+        return f"{max(0, int(n)) // (1024 ** 2)} MB"
+    return f"{n / (1024 ** 3):.1f} GB"
+
+
+def _disk_note(target_dir: Path | str, free: int | None, needed: int,
+               *, enospc: bool = False) -> str:
+    """Human note for a disk-paused job, naming the folder and real numbers."""
+    if free is None:
+        return (f"waiting for space in {target_dir} — the disk is full "
+                f"({_fmt_needed(needed)} needed)")
+    if enospc and free >= needed:
+        return (f"waiting for space in {target_dir} — the disk ran out of "
+                f"space ({_fmt_free(free)} free)")
+    return (f"waiting for space in {target_dir} — {_fmt_free(free)} free "
+            f"({_fmt_needed(needed)} needed)")
+
+
+def _is_disk_error(err: BaseException) -> bool:
+    """True for ENOSPC anywhere in the exception chain or tool error text."""
+    seen: set[int] = set()
+    stack: list[BaseException] = [err]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, OSError) and getattr(cur, "errno", None) == errno.ENOSPC:
+            return True
+        if _DISK_ERROR_RE.search(str(cur)):
+            return True
+        exc_info = getattr(cur, "exc_info", None)
+        if isinstance(exc_info, tuple) and len(exc_info) >= 2 and isinstance(exc_info[1], BaseException):
+            stack.append(exc_info[1])
+        for nxt in (getattr(cur, "__cause__", None), getattr(cur, "__context__", None)):
+            if isinstance(nxt, BaseException):
+                stack.append(nxt)
+    return False
 
 import yt_dlp
 
@@ -73,7 +162,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     live INTEGER DEFAULT 0,
     video_id TEXT,
     note TEXT,
-    follow_id TEXT
+    follow_id TEXT,
+    paused_reason TEXT
 )
 """
 
@@ -504,7 +594,23 @@ class JobManager:
         self._cookie_session = cookie_session
         # optional callable(download_dir) -> settings-derived yt-dlp options
         self._download_opts = download_opts
+        # folders currently blocked by low disk or ENOSPC -> needed bytes;
+        # guarded by self._cap_cv (lock order: _cap_cv -> _lock)
+        self._disk_blocked_dirs: dict[str, int] = {}
         self._init_db()
+        with self._lock:
+            disk_paused = [
+                j for j in self._jobs.values()
+                if j.get("status") == "paused"
+                and j.get("paused_reason") == "disk"
+                and not j.get("replaced_by")
+            ]
+        for j in disk_paused:
+            self._mark_dir_blocked(
+                j.get("download_dir") or self.download_dir, DISK_FLOOR_BYTES
+            )
+        if disk_paused:
+            self._ensure_workers()
         if auto_resume:
             self.resume_interrupted()
 
@@ -598,6 +704,11 @@ class JobManager:
                     # change must not make its files undeletable (v0.21.2)
                     self._con.execute(
                         "ALTER TABLE jobs ADD COLUMN download_dir TEXT")
+                if "paused_reason" not in cols:
+                    # why a row is paused ("disk" vs "user"): only disk pauses
+                    # auto-resume when space returns
+                    self._con.execute(
+                        "ALTER TABLE jobs ADD COLUMN paused_reason TEXT")
                 if version < SCHEMA_VERSION:
                     # raise the stamp for carried-forward databases (1 -> 2
                     # at v0.45.26); the gate stays for future versioned
@@ -702,6 +813,7 @@ class JobManager:
         job["follow_id"] = job.get("follow_id") or None
         # v0.46.10 audit A/F1: a caveat that rides the row must ride the DB
         job["note"] = job.get("note") or None
+        job["paused_reason"] = job.get("paused_reason") or None
         job["size_bytes"] = _stat_size(job)
         return job
 
@@ -722,7 +834,8 @@ class JobManager:
                     "UPDATE jobs SET status=?, title=?, filepath=?, error=?,"
                     " downloaded_bytes=?, total_bytes=?, speed=?, eta=?,"
                     " completed_at=?, files=?, partials=?, download_dir=?,"
-                    " replaced_by=?, live=?, video_id=?, follow_id=?, note=?"
+                    " replaced_by=?, live=?, video_id=?, follow_id=?, note=?,"
+                    " paused_reason=?"
                     " WHERE id=?",
                     (
                         job["status"], job.get("title"), job.get("filepath"),
@@ -731,7 +844,7 @@ class JobManager:
                         job.get("completed_at"), files_json, parts_json,
                         dl_dir, job.get("replaced_by"), live_int,
                         job.get("video_id"), job.get("follow_id"),
-                        job.get("note"), jid,
+                        job.get("note"), job.get("paused_reason"), jid,
                     ),
                 )
                 if cur.rowcount:
@@ -741,8 +854,8 @@ class JobManager:
                 " raw_args, overrides, headers, xor_key, status, title,"
                 " filepath, error, downloaded_bytes, total_bytes, speed, eta,"
                 " created_at, completed_at, files, partials, download_dir,"
-                " replaced_by, live, video_id, follow_id, note)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " replaced_by, live, video_id, follow_id, note, paused_reason)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(id) DO UPDATE SET status=excluded.status,"
                 " title=excluded.title, filepath=excluded.filepath,"
                 " error=excluded.error, downloaded_bytes=excluded.downloaded_bytes,"
@@ -754,7 +867,8 @@ class JobManager:
                 " live=excluded.live,"
                 " video_id=excluded.video_id,"
                 " follow_id=excluded.follow_id,"
-                " note=excluded.note",
+                " note=excluded.note,"
+                " paused_reason=excluded.paused_reason",
                 (
                     jid, job["url"], job.get("fmt"), job.get("preset"),
                     job.get("playlist_items"),
@@ -777,6 +891,7 @@ class JobManager:
                     job.get("video_id"),
                     job.get("follow_id"),
                     job.get("note"),
+                    job.get("paused_reason"),
                 ),
             )
             self._persisted_ids.add(jid)
@@ -819,17 +934,11 @@ class JobManager:
         why = blocked_reason(url)
         if why:
             raise ValueError(why)
-        # Where this would land, before anything is queued: a full drive is a
-        # failure that looks like a network bug from the other side.
+        # check space at creation, but pause instead of refusing so a batch
+        # or later space recovery can pick up without user re-entry
         target_dir = Path(str(download_dir or self.download_dir))
-        try:
-            free = shutil.disk_usage(str(target_dir)).free
-        except OSError:
-            free = None
-        if free is not None and free < DISK_FLOOR_BYTES:
-            raise ValueError(
-                f"only {free // (1024 ** 2)} MB free where this download would "
-                "land — free some space or choose another folder in Settings")
+        free = _disk_free(target_dir)
+        disk_low = free is not None and free < DISK_FLOOR_BYTES
 
         # The page a find came from. Kept in memory only: it exists to retry a
         # silent download through yt-dlp once, not to outlive the run.
@@ -893,7 +1002,10 @@ class JobManager:
             "overrides": overrides,
             "headers": extra_headers,
             "xor_key": xor_key or None,
-            "status": "queued",
+            "status": "paused" if disk_low else "queued",
+            "paused_reason": "disk" if disk_low else None,
+            "note": (_disk_note(target_dir, free, DISK_FLOOR_BYTES)
+                     if disk_low else None),
             "title": None,
             "filepath": None,
             # a successor inherits the in-flight files it is about to reuse;
@@ -922,10 +1034,16 @@ class JobManager:
             "audio_url": audio_url,
             "page_url": page_url,
         }
+        if disk_low:
+            job["_disk_needed"] = DISK_FLOOR_BYTES
         with self._lock:
             self._jobs[job_id] = job
         self._save(job)
-        self._enqueue(job, fmt, extra_headers)
+        if disk_low:
+            self._mark_dir_blocked(target_dir, DISK_FLOOR_BYTES)
+            self._ensure_workers()
+        else:
+            self._enqueue(job, fmt, extra_headers)
         return self.get(job_id)
 
     def add_take(self, *, title: str, url: str, filepath: str,
@@ -989,6 +1107,7 @@ class JobManager:
         # the requeue claim is engine-internal and transient — never handed
         # out with a row (v0.46.10 audit A/F2)
         job.pop("_requeue_claim", None)
+        job.pop("_disk_needed", None)
         job["size_bytes"] = _stat_size(job)
         return job
 
@@ -1011,6 +1130,7 @@ class JobManager:
         # (v0.38.2 — without this the API answered size_bytes: null)
         for j in jobs:
             j.pop("_requeue_claim", None)
+            j.pop("_disk_needed", None)
             j["size_bytes"] = self._size_of(j)
         return jobs
 
@@ -1052,11 +1172,12 @@ class JobManager:
             if job["status"] not in ACTIVE_STATUSES:
                 raise ValueError(f"cannot pause job in status '{job['status']}'")
             job["status"] = "paused"
+            job["paused_reason"] = "user"
         self._save(job)
         return self.get(job_id)
 
     def resume(self, job_id: str) -> dict:
-        """Continue a paused job: a new row that reuses the partial file."""
+        """Continue a paused job: in place for disk pauses, successor otherwise."""
         # v0.46.10 audit A/F2: a pause marks the row but the worker unwinds
         # for a while (yt-dlp stops at its next hook); a resume fired in
         # that window used to queue a SECOND writer on the same .part.
@@ -1073,6 +1194,32 @@ class JobManager:
         src = self.get(job_id)
         if src["status"] != "paused":
             raise ValueError(f"cannot resume job in status '{src['status']}'")
+        if src.get("paused_reason") == "disk":
+            target_dir = Path(src.get("download_dir") or self.download_dir)
+            with self._lock:
+                live_job = self._jobs[job_id]
+                needed = max(DISK_FLOOR_BYTES,
+                             int(live_job.get("_disk_needed") or 0))
+            free = _disk_free(target_dir)
+            if free is not None and free < needed:
+                note = _disk_note(target_dir, free, needed)
+                with self._lock:
+                    live_job["note"] = note
+                self._save(live_job)
+                raise ValueError(note)
+            self._unblock_dir(target_dir)
+            with self._lock:
+                live_job["status"] = "queued"
+                live_job["paused_reason"] = None
+                live_job["error"] = None
+                live_job.pop("_disk_needed", None)
+                if (live_job.get("note") or "").startswith("waiting for space"):
+                    live_job["note"] = None
+                live_job["progress"]["speed"] = None
+                live_job["progress"]["eta"] = None
+            self._save(live_job)
+            self._enqueue(live_job, live_job.get("fmt"), live_job.get("headers"))
+            return self.get(job_id)
         return self._requeue(src)
 
     def retry(self, job_id: str,
@@ -1716,6 +1863,8 @@ class JobManager:
             self._deleted.add(job_id)
             self._persisted_ids.discard(job_id)
             self._con.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        if self._disk_blocked_dirs:
+            self.recheck_disk()
         out = {"deleted": deleted, "freed_bytes": freed,
                "filepath": job.get("filepath")}
         if note:
@@ -1783,15 +1932,161 @@ class JobManager:
         (tests stub it to keep the network out of their fixtures)."""
         self._execute(job, fmt, extra_headers)
 
+    # -- disk space blocking and re-checking ------------------------------
+    @staticmethod
+    def _dir_key(path: Path | str) -> str:
+        return os.path.normcase(os.path.abspath(str(path)))
+
+    def _mark_dir_blocked(self, target_dir: Path | str,
+                          needed: int = DISK_FLOOR_BYTES) -> None:
+        key = self._dir_key(target_dir)
+        need = max(DISK_FLOOR_BYTES, int(needed or 0))
+        with self._cap_cv:
+            self._disk_blocked_dirs[key] = max(
+                self._disk_blocked_dirs.get(key, 0), need
+            )
+            self._cap_cv.notify_all()
+
+    def _unblock_dir(self, target_dir: Path | str) -> None:
+        key = self._dir_key(target_dir)
+        with self._cap_cv:
+            self._disk_blocked_dirs.pop(key, None)
+            self._cap_cv.notify_all()
+
+    def _is_dir_blocked(self, target_dir: Path | str) -> bool:
+        key = self._dir_key(target_dir)
+        with self._cap_cv:
+            return key in self._disk_blocked_dirs
+
+    def _pause_for_disk(self, job: dict, target_dir: Path, *,
+                        needed: int = DISK_FLOOR_BYTES,
+                        free: int | None = None,
+                        enospc: bool = False) -> None:
+        if free is None:
+            free = _disk_free(target_dir)
+        needed = max(DISK_FLOOR_BYTES, int(needed or 0))
+        note = _disk_note(target_dir, free, needed, enospc=enospc)
+        with self._lock:
+            if job.get("status") in ("cancelled", "paused"):
+                return
+            job["_disk_needed"] = needed
+            self._publish_terminal(
+                job, status="paused", paused_reason="disk",
+                error=None, note=note,
+            )
+        self._mark_dir_blocked(target_dir, needed)
+
+    def disk_status(self) -> dict:
+        """Cheap disk summary for /health: one disk_usage call, no walk."""
+        free = _disk_free(self.download_dir)
+        with self._lock:
+            blocked = sum(
+                1 for j in self._jobs.values()
+                if j.get("status") == "paused"
+                and j.get("paused_reason") == "disk"
+                and not j.get("replaced_by")
+            )
+        return {
+            "free_bytes": free,
+            "floor_bytes": DISK_FLOOR_BYTES,
+            "blocked": blocked,
+        }
+
+    def recheck_disk(self) -> list[str]:
+        """Re-check disk-blocked folders and auto-resume disk-paused jobs."""
+        with self._cap_cv:
+            blocked_dirs = dict(self._disk_blocked_dirs)
+        with self._lock:
+            disk_paused = [
+                j for j in self._jobs.values()
+                if j.get("status") == "paused"
+                and j.get("paused_reason") == "disk"
+                and not j.get("replaced_by")
+            ]
+        if not blocked_dirs and not disk_paused:
+            return []
+
+        by_dir: dict[str, tuple[Path, list[dict], int]] = {}
+        for key, need in blocked_dirs.items():
+            by_dir[key] = (Path(key), [], max(DISK_FLOOR_BYTES, need))
+        for j in disk_paused:
+            d = Path(str(j.get("download_dir") or self.download_dir))
+            key = self._dir_key(d)
+            need = max(DISK_FLOOR_BYTES, int(j.get("_disk_needed") or 0))
+            if key in by_dir:
+                sample, lst, cur_need = by_dir[key]
+                # keep the original un-normalized folder string for notes
+                lst.append(j)
+                by_dir[key] = (d if lst else sample, lst, max(cur_need, need))
+            else:
+                by_dir[key] = (d, [j], need)
+
+        resumed: list[str] = []
+        for key, (sample_dir, jobs_in_dir, need) in by_dir.items():
+            free = _disk_free(sample_dir)
+            if free is None or free < need:
+                for j in jobs_in_dir:
+                    d = Path(str(j.get("download_dir") or sample_dir))
+                    j_need = max(DISK_FLOOR_BYTES, int(j.get("_disk_needed") or 0))
+                    new_note = _disk_note(d, free, j_need)
+                    with self._lock:
+                        if (j.get("status") == "paused"
+                                and j.get("paused_reason") == "disk"
+                                and j.get("note") != new_note):
+                            j["note"] = new_note
+                            changed = True
+                        else:
+                            changed = False
+                    if changed:
+                        self._save(j)
+                continue
+
+            with self._cap_cv:
+                self._disk_blocked_dirs.pop(key, None)
+                self._cap_cv.notify_all()
+
+            for j in jobs_in_dir:
+                with self._lock:
+                    if j["id"] in self._running:
+                        continue
+                    if (j.get("status") != "paused"
+                            or j.get("paused_reason") != "disk"):
+                        continue
+                    j["status"] = "queued"
+                    j["paused_reason"] = None
+                    j["error"] = None
+                    j.pop("_disk_needed", None)
+                    if (j.get("note") or "").startswith("waiting for space"):
+                        j["note"] = None
+                    j["progress"]["speed"] = None
+                    j["progress"]["eta"] = None
+                self._save(j)
+                self._enqueue(j, j.get("fmt"), j.get("headers"))
+                resumed.append(j["id"])
+        return resumed
+
+    def _next_unblocked(self):
+        """Pop the first queued item whose folder is not blocked (under _cap_cv)."""
+        for idx, item in enumerate(self._pending):
+            job = item[0]
+            key = self._dir_key(job.get("download_dir") or self.download_dir)
+            if key not in self._disk_blocked_dirs:
+                del self._pending[idx]
+                return item
+        return None
+
     def _worker_loop(self) -> None:
         """One pool thread: take the next queued job when a slot is free."""
         while True:
             with self._cap_cv:
-                while not (self._pending
-                           and self._active < self._capacity):
+                while True:
+                    if self._pending and self._active < self._capacity:
+                        picked = self._next_unblocked()
+                        if picked is not None:
+                            job, fmt, extra_headers = picked
+                            self._active += 1
+                            break
                     self._cap_cv.wait()
-                job, fmt, extra_headers = self._pending.popleft()
-                self._active += 1
             with self._lock:
                 self._running.add(job["id"])
             try:
@@ -1847,6 +2142,10 @@ class JobManager:
                     self._last_tick[jid] = now
                 self._save(job)
                 self._reap_stalled(jid)
+            try:
+                self.recheck_disk()
+            except Exception:  # noqa: BLE001 - watchdog must keep ticking
+                pass
 
     def _reap_stalled(self, jid: str) -> None:
         """Free a stalled worker's slot and put a spare on duty.
@@ -2092,6 +2391,10 @@ class JobManager:
             audio = Path(str(got.get("filepath") or info.get("filepath") or ""))
             if not audio.is_file():
                 raise RuntimeError("the audio track did not arrive")
+            mux_bytes = video.stat().st_size + audio.stat().st_size
+            free = _disk_free(target_dir)
+            if free is not None and free < mux_bytes:
+                raise _DiskFull(mux_bytes, free)
             p = subprocess.run(
                 [exe, "-hide_banner", "-loglevel", "error", "-y",
                  "-i", str(video), "-i", str(audio),
@@ -2109,6 +2412,8 @@ class JobManager:
             job["files"] = [str(final)]
         except Exception as e:  # noqa: BLE001 — the picture is still a good file
             out.unlink(missing_ok=True)
+            if isinstance(e, _DiskFull) or _is_disk_error(e):
+                raise
             self._note(job, f"downloaded without sound — {e}")
         finally:
             if audio is not None:
@@ -2116,6 +2421,18 @@ class JobManager:
 
     def _execute(self, job: dict, fmt: str | None, extra_headers: dict | None):
         if _stop_requested(job):  # cancelled or paused while queued
+            return
+        # the job's own folder, not "whatever Settings says today": a row
+        # resumed after a download-folder change must find its .part again
+        # (v0.45.17 audit B/F3)
+        target_dir = Path(job.get("download_dir") or self.download_dir)
+        start_needed = max(DISK_FLOOR_BYTES, int(job.get("_disk_needed") or 0))
+        start_free = _disk_free(target_dir)
+        if self._is_dir_blocked(target_dir) or (
+                start_free is not None and start_free < start_needed):
+            self._pause_for_disk(
+                job, target_dir, needed=start_needed, free=start_free
+            )
             return
         # A worker has taken this job — say so at once. The label used to
         # flip only on yt-dlp's first progress event, so a download that
@@ -2141,6 +2458,15 @@ class JobManager:
         last_partials_len = len(job.get("partials") or [])
         last_had_fp = bool(job.get("filepath"))
 
+        def _will_mux(d_info: dict) -> bool:
+            if (opts.get("postprocessors") or opts.get("merge_output_format")
+                    or job.get("audio_url")):
+                return True
+            if len(d_info.get("requested_formats") or []) > 1:
+                return True
+            return (d_info.get("acodec") == "none"
+                    and d_info.get("vcodec") != "none")
+
         def hook(d):
             nonlocal last_save, last_partials_len, last_had_fp
             now = time.monotonic()
@@ -2151,6 +2477,14 @@ class JobManager:
                 raise _Cancelled()
             d_info = d.get("info_dict") or {}
             if _pp_note(job, d):     # a postprocessor step, not a download
+                if (d.get("status") == "started"
+                        and d.get("postprocessor") in _MUX_PPS):
+                    mux_bytes = (_stat_size(job)
+                                 or job["progress"].get("total_bytes") or 0)
+                    if mux_bytes and mux_bytes > 0:
+                        free = _disk_free(target_dir)
+                        if free is not None and free < mux_bytes:
+                            raise _DiskFull(mux_bytes, free)
                 self._save(job)
                 last_save = now
                 return
@@ -2178,10 +2512,12 @@ class JobManager:
             if d["status"] == "downloading":
                 prev_status = job["status"]
                 job["status"] = "downloading"
+                total_b = (d.get("total_bytes")
+                           or d.get("total_bytes_estimate"))
+                done_b = d.get("downloaded_bytes") or 0
                 job["progress"] = {
-                    "downloaded_bytes": d.get("downloaded_bytes") or 0,
-                    "total_bytes": d.get("total_bytes")
-                    or d.get("total_bytes_estimate"),
+                    "downloaded_bytes": done_b,
+                    "total_bytes": total_b,
                     "speed": d.get("speed"),
                     "eta": d.get("eta"),
                     # playlists: which item of how many is running
@@ -2190,6 +2526,14 @@ class JobManager:
                     "playlist_count": d_info.get("n_entries")
                     or d.get("playlist_count"),
                 }
+                if total_b and total_b > 0:
+                    remaining = max(0, int(total_b) - int(done_b))
+                    need = remaining + (
+                        int(total_b) if _will_mux(d_info) else 0
+                    )
+                    free = _disk_free(target_dir)
+                    if free is not None and free < need:
+                        raise _DiskFull(need, free)
                 # progress lives in memory for live polls; flush to sqlite on
                 # target/status changes or at most once a second
                 cur_partials_len = len(job.get("partials") or [])
@@ -2203,14 +2547,18 @@ class JobManager:
                     last_partials_len = cur_partials_len
                     last_had_fp = cur_had_fp
             elif d["status"] == "finished":
+                if _will_mux(d_info):
+                    mux_bytes = (_stat_size(job)
+                                 or d.get("total_bytes")
+                                 or job["progress"].get("total_bytes") or 0)
+                    if mux_bytes and mux_bytes > 0:
+                        free = _disk_free(target_dir)
+                        if free is not None and free < mux_bytes:
+                            raise _DiskFull(mux_bytes, free)
                 job["status"] = "merging"
                 self._save(job)
                 last_save = now
 
-        # the job's own folder, not "whatever Settings says today": a row
-        # resumed after a download-folder change must find its .part again
-        # (v0.45.17 audit B/F3)
-        target_dir = Path(job.get("download_dir") or self.download_dir)
         opts = {
             "quiet": True,
             "no_warnings": True,
@@ -2479,6 +2827,8 @@ class JobManager:
                 self._publish_terminal(
                     job, status="completed",
                     completed_at=datetime.now(timezone.utc).isoformat())
+        except _DiskFull as e:
+            self._pause_for_disk(job, target_dir, needed=e.needed, free=e.free)
         except _Cancelled:
             if not _stop_requested(job):   # keep the word the user asked for
                 self._publish_terminal(job, status="cancelled")
@@ -2488,6 +2838,11 @@ class JobManager:
             if _stop_requested(job):  # raced with cancel/pause
                 job["error"] = ("paused by user" if job["status"] == "paused"
                                 else "cancelled by user")
+            elif _is_disk_error(e):
+                self._pause_for_disk(
+                    job, target_dir, needed=DISK_FLOOR_BYTES,
+                    free=_disk_free(target_dir), enospc=True,
+                )
             else:
                 self._publish_terminal(
                     job, status="error", error=explain_download_error(str(e)))

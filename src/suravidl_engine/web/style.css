@@ -1113,6 +1113,17 @@ details.card { padding: 0 18px 6px; }
 /* v0.40.2 "the sieve": the queue's view filter */
 #queueFilters { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
 #queueActions { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.disk-banner {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 #filterEmpty { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
 .job {
   position: relative;

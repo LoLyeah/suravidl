@@ -15,6 +15,16 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.49.16",
+        "title": "The room",
+        "items": [
+            "A full disk no longer becomes a wall of failed downloads: the job that cannot fit pauses and says how much room it needs, and everything behind it waits its turn.",
+            "When space comes back the queue continues by itself within half a minute — and a job you paused on purpose is never started behind your back.",
+            "The queue says it plainly: a banner with the free space, the folder and the amount needed, in both languages.",
+            "The filename template has a ? beside it now: the fields worth knowing, the two ways to shorten one, and what happens when a name is already taken.",
+        ],
+    },
+    {
         "version": "0.49.15",
         "title": "The handshake",
         "items": [
@@ -93,13 +103,7 @@ ENTRIES = [
             "Deprecated switches yt-dlp hides from its own help are gone from the list instead of showing “SUPPRESSHELP” as their description.",
         ],
     },
-    {
-        "version": "0.49.6",
-        "title": "The gate",
-        "items": [
-            "When the probe says a page has no extractor, Download now and START go dead for that link — with the reason in the tooltip — instead of queueing a download that can only fail.",
-        ],
-    },
+
 
 ]
 
