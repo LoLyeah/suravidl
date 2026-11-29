@@ -128,4 +128,4 @@ def test_the_changelog_holds_every_tag_newest_first(tmp_path):
     # newest first, by version not by string: 0.49.9 < 0.49.10
     newest = sorted(known, key=lambda t: tuple(int(x) for x in t.lstrip("v").split(".")),
                     reverse=True)[0]
-    assert headings[0].startswith("## [v0.49.15")
+    assert headings[0].startswith(f"## [{newest}")
