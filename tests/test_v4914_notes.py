@@ -22,6 +22,7 @@ The page follows the shape used by the other repos in this account:
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -129,3 +130,58 @@ def test_the_changelog_holds_every_tag_newest_first(tmp_path):
     newest = sorted(known, key=lambda t: tuple(int(x) for x in t.lstrip("v").split(".")),
                     reverse=True)[0]
     assert headings[0].startswith(f"## [{newest}")
+
+def _tiny_repo(tmp_path) -> Path:
+    """Two commits, two tags — enough for the shallow-clone guards."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def run(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    run("init", "-q")
+    run("config", "user.email", "t@example.com")
+    run("config", "user.name", "t")
+    (repo / "f").write_text("1")
+    run("add", "f")
+    run("commit", "-q", "-m", "feat: one")
+    run("tag", "v0.1.0")
+    (repo / "f").write_text("2")
+    run("commit", "-qam", "fix: two")
+    run("tag", "v0.1.1")
+    (repo / "scripts").mkdir()
+    shutil.copy(SCRIPT, repo / "scripts" / "release_notes.py")
+    return repo
+
+
+def _shallow_of(repo: Path, dest: Path) -> Path:
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "v0.1.1",
+                    f"file://{repo}", str(dest)], check=True)
+    # the script under test may be newer than the fixture's last commit
+    (dest / "scripts").mkdir(exist_ok=True)
+    shutil.copy(SCRIPT, dest / "scripts" / "release_notes.py")
+    return dest
+
+
+def test_a_shallow_checkout_refuses_to_ship_one_commit_notes(tmp_path):
+    """v0.49.16 was published from a one-commit checkout: one bullet, and the
+    changelog was rewritten to a single entry. Refuse instead."""
+    shallow = _shallow_of(_tiny_repo(tmp_path), tmp_path / "shallow")
+    out = subprocess.run([sys.executable, "scripts/release_notes.py",
+                          "--tag", "v0.1.1"], cwd=shallow,
+                         capture_output=True, text=True)
+    assert out.returncode == 3
+    assert "shallow" in out.stderr
+
+
+def test_the_changelog_may_grow_never_shrink(tmp_path):
+    shallow = _shallow_of(_tiny_repo(tmp_path), tmp_path / "shallow")
+    keep = shallow / "CHANGELOG.md"
+    seeded = "\n## [v0.1.1]\n\n## [v0.1.0]\n\n## [v0.0.9]\n"
+    keep.write_text("# Changelog\n" + seeded)
+    out = subprocess.run([sys.executable, "scripts/release_notes.py", "--all",
+                          "--out", "CHANGELOG.md"], cwd=shallow,
+                         capture_output=True, text=True)
+    assert out.returncode == 3
+    assert "refusing to shrink" in out.stderr
+    assert keep.read_text().endswith(seeded)

@@ -236,7 +236,13 @@ jobs:
       contents: write
       actions: write        # the android dispatch below needs it
     steps:
+      # the notes and the changelog read every tag and the commits between
+      # them; a one-commit checkout silently produced a one-bullet release and
+      # a one-entry changelog (v0.49.16)
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/download-artifact@v7
         with:
           merge-multiple: true

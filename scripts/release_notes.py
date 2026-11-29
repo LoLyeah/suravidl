@@ -86,6 +86,15 @@ def previous_tag(tag: str) -> str:
     return ordered[i - 1] if i > 0 else ""
 
 
+def shallow_clone() -> bool:
+    """True when git holds only the tip: no tags, no history to read."""
+    try:
+        git_dir = git("rev-parse", "--git-dir")
+    except SystemExit:
+        return False
+    return (Path(git_dir) / "shallow").exists()
+
+
 def tag_date(tag: str) -> str:
     return git("log", "-1", "--format=%cs", tag)
 
@@ -156,7 +165,13 @@ def commits_between(tag: str) -> list[tuple[str, str]]:
         if "\x1f" not in line:
             continue
         sha, subject = line.split("\x1f", 1)
-        commits.append((sha, subject.strip()))
+        subject = subject.strip()
+        # the changelog's own commits are the process, not the release: a
+        # page that lists "docs: changelog for v0.49.15" under 0.49.16 reads
+        # like a bug
+        if subject.lower().startswith(("docs: changelog for", "docs(changelog):")):
+            continue
+        commits.append((sha, subject))
     return commits
 
 
@@ -351,11 +366,26 @@ def main() -> int:
 
     if args.all:
         text = changelog()
+        # a shallow clone sees one tag, so --all would rewrite the changelog as
+        # a single entry. History may grow, never shrink (v0.49.16 lost 211
+        # releases to a one-commit checkout in the release workflow).
+        if args.out != "-" and Path(args.out).exists():
+            before = Path(args.out).read_text(encoding="utf-8").count("\n## [")
+            after = text.count("\n## [")
+            if after < before:
+                print(f"refusing to shrink {args.out}: {after} releases now, "
+                      f"{before} already there — this checkout has no tags "
+                      f"(shallow clone?)", file=sys.stderr)
+                return 3
     elif args.tag:
         known = git("tag", "-l", args.tag).strip()
         if not known:
             print(f"no such tag: {args.tag}", file=sys.stderr)
             return 2
+        if not previous_tag(args.tag) and shallow_clone():
+            print(f"shallow clone: no tag before {args.tag}, so its notes would "
+                  f"list one commit — fetch the full history", file=sys.stderr)
+            return 3
         text = notes_for(args.tag, assets=assets)
     else:
         ap.error("one of --tag or --all is required")
