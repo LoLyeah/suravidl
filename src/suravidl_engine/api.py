@@ -1826,7 +1826,8 @@ def create_app(download_dir, auth_token: str | None = None,
         if not entries:
             raise HTTPException(
                 status_code=400,
-                detail="that page has no list of videos to follow")
+                detail="that link lists no videos — follow a playlist or a "
+                       "channel")
         cadence = (body.cadence_hours
                    if body.cadence_hours and body.cadence_hours > 0 else 6.0)
         return follows_store.add(
