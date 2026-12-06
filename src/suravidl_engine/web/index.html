@@ -427,11 +427,24 @@
     <section class="card">
       <h2 data-i18n="Downloads">Downloads</h2>
       <div id="queueState" class="qstate"></div>
-      <div id="queueFilters" class="hidden" role="group" aria-label="Filter the queue" data-i18n-aria="Filter the queue">
-        <button class="btn sm pick" data-qfilter="all" aria-pressed="true" data-i18n="All">All</button>
-        <button class="btn sm" data-qfilter="active" aria-pressed="false" data-i18n="Active">Active</button>
-        <button class="btn sm" data-qfilter="filed" aria-pressed="false" data-i18n="Filed">Filed</button>
-        <button class="btn sm" data-qfilter="error" aria-pressed="false" data-i18n="Errors">Errors</button>
+      <div id="queueControls" class="queue-controls hidden">
+        <div id="queueFilters" class="hidden" role="group" aria-label="Filter the queue" data-i18n-aria="Filter the queue">
+          <button class="btn sm pick" data-qfilter="all" aria-pressed="true" data-i18n="All">All</button>
+          <button class="btn sm" data-qfilter="active" aria-pressed="false" data-i18n="Active">Active</button>
+          <button class="btn sm" data-qfilter="filed" aria-pressed="false" data-i18n="Filed">Filed</button>
+          <button class="btn sm" data-qfilter="error" aria-pressed="false" data-i18n="Errors">Errors</button>
+        </div>
+        <div class="queue-tools">
+          <input id="queueSearch" type="search" spellcheck="false"
+                 placeholder="Search queue…" data-i18n-ph="Search queue…"
+                 aria-label="Search queue" data-i18n-aria="Search queue"/>
+          <select id="queueSort" aria-label="Sort queue" data-i18n-aria="Sort queue">
+            <option value="new" data-i18n="Newest first">Newest first</option>
+            <option value="old" data-i18n="Oldest first">Oldest first</option>
+            <option value="big" data-i18n="Largest first">Largest first</option>
+            <option value="name" data-i18n="Name A–Z">Name A–Z</option>
+          </select>
+        </div>
       </div>
       <div id="queueActions" class="hidden">
         <button id="queueRetryFailed" class="btn sm hidden" type="button" data-i18n="Retry failed">Retry failed</button>
@@ -698,6 +711,13 @@
             </span><span class="muted" data-i18n="(TVs and most players cannot read the .vtt that YouTube serves)">(TVs and most players cannot read the .vtt that
               YouTube serves)</span>
           </label>
+        </div>
+
+        <div class="field">
+          <label class="check small" for="setSkipDuplicates">
+            <input id="setSkipDuplicates" type="checkbox"/><span data-i18n="Don't download a video you already have">Don't download a video you already have</span>
+          </label>
+          <div class="muted small hint" data-i18n="matched by the site's own id — the earlier file must still be on disk">matched by the site's own id — the earlier file must still be on disk</div>
         </div>
 
         <div class="field">

@@ -545,6 +545,7 @@ def create_app(download_dir, auth_token: str | None = None,
         auto_resume=settings.get()["auto_resume"],
         cookie_session=lambda: cookie_session(settings.get()),
         download_opts=_download_opts,
+        skip_duplicates=settings.get()["skip_duplicates"],
     )
     # the watch list (v0.46.2 "the follower"): its store lives beside the
     # jobs database and the checker runs on the engine's own lifetime —
@@ -857,6 +858,8 @@ def create_app(download_dir, auth_token: str | None = None,
             manager.set_download_dir(updated["download_dir"])
         if "max_concurrent" in body:
             manager.set_capacity(updated["max_concurrent"])
+        if "skip_duplicates" in body:
+            manager.set_skip_duplicates(updated["skip_duplicates"])
         return updated
 
     @app.get("/app/info")

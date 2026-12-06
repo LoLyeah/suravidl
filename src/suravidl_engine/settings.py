@@ -59,6 +59,7 @@ DEFAULTS = {
     "max_downloads": 0,          # stop after N downloads in a playlist (0 = all)
     "proxy": "",                 # http(s)/socks URL
     "archive": False,            # skip URLs already in the download archive
+    "skip_duplicates": True,     # skip videos already completed and on disk
     "sponsorblock_mode": "off",  # off | mark | remove
     "sponsorblock_categories": "sponsor, selfpromo",
     # --- per-site memory (M20) -------------------------------------------
@@ -378,6 +379,10 @@ class Settings:
             value = str(value or "").strip()
             if any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,._-* " for c in value):
                 raise ValueError("subtitles_langs must be a comma list of language codes")
+            return value
+        if key == "skip_duplicates":
+            if not isinstance(value, bool):
+                raise ValueError("skip_duplicates must be a boolean")
             return value
         if key in ("subtitles_auto", "embed_metadata", "embed_thumbnail", "archive",
                    "subtitles_to_srt", "archive_ignore", "live_from_start",

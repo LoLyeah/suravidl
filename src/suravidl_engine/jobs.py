@@ -50,6 +50,22 @@ class _DiskFull(Exception):
         self.free = free
 
 
+class _AlreadyInLibrary(Exception):
+    """Raised mid-run when a completed on-disk copy already exists."""
+
+    def __init__(self, video_id: str, existing_id: str, filename: str,
+                 *, title: str | None = None,
+                 part_target: str | None = None,
+                 tmp_target: str | None = None):
+        super().__init__("already in the library")
+        self.video_id = video_id
+        self.existing_id = existing_id
+        self.filename = filename
+        self.title = title
+        self.part_target = part_target
+        self.tmp_target = tmp_target
+
+
 def _disk_free(path: Path | str) -> int | None:
     """Free bytes for `path`, walking up only if `path` does not exist yet."""
     p = Path(str(path))
@@ -163,7 +179,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     video_id TEXT,
     note TEXT,
     follow_id TEXT,
-    paused_reason TEXT
+    paused_reason TEXT,
+    duplicate_of TEXT
 )
 """
 
@@ -547,7 +564,7 @@ def declares_no_audio(info: dict | None) -> bool:
 class JobManager:
     def __init__(self, download_dir, db_path=None, max_concurrent: int = 2,
                  auto_resume: bool = False, cookie_session=None,
-                 download_opts=None):
+                 download_opts=None, skip_duplicates: bool = True):
         self.download_dir = Path(download_dir)
         self.download_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = str(db_path) if db_path else ":memory:"
@@ -594,6 +611,7 @@ class JobManager:
         self._cookie_session = cookie_session
         # optional callable(download_dir) -> settings-derived yt-dlp options
         self._download_opts = download_opts
+        self._skip_duplicates = bool(skip_duplicates)
         # folders currently blocked by low disk or ENOSPC -> needed bytes;
         # guarded by self._cap_cv (lock order: _cap_cv -> _lock)
         self._disk_blocked_dirs: dict[str, int] = {}
@@ -709,6 +727,10 @@ class JobManager:
                     # auto-resume when space returns
                     self._con.execute(
                         "ALTER TABLE jobs ADD COLUMN paused_reason TEXT")
+                if "duplicate_of" not in cols:
+                    # id of the completed job whose on-disk file caused a skip
+                    self._con.execute(
+                        "ALTER TABLE jobs ADD COLUMN duplicate_of TEXT")
                 if version < SCHEMA_VERSION:
                     # raise the stamp for carried-forward databases (1 -> 2
                     # at v0.45.26); the gate stays for future versioned
@@ -814,6 +836,7 @@ class JobManager:
         # v0.46.10 audit A/F1: a caveat that rides the row must ride the DB
         job["note"] = job.get("note") or None
         job["paused_reason"] = job.get("paused_reason") or None
+        job["duplicate_of"] = job.get("duplicate_of") or None
         job["size_bytes"] = _stat_size(job)
         return job
 
@@ -835,7 +858,7 @@ class JobManager:
                     " downloaded_bytes=?, total_bytes=?, speed=?, eta=?,"
                     " completed_at=?, files=?, partials=?, download_dir=?,"
                     " replaced_by=?, live=?, video_id=?, follow_id=?, note=?,"
-                    " paused_reason=?"
+                    " paused_reason=?, duplicate_of=?"
                     " WHERE id=?",
                     (
                         job["status"], job.get("title"), job.get("filepath"),
@@ -844,7 +867,8 @@ class JobManager:
                         job.get("completed_at"), files_json, parts_json,
                         dl_dir, job.get("replaced_by"), live_int,
                         job.get("video_id"), job.get("follow_id"),
-                        job.get("note"), job.get("paused_reason"), jid,
+                        job.get("note"), job.get("paused_reason"),
+                        job.get("duplicate_of"), jid,
                     ),
                 )
                 if cur.rowcount:
@@ -854,8 +878,9 @@ class JobManager:
                 " raw_args, overrides, headers, xor_key, status, title,"
                 " filepath, error, downloaded_bytes, total_bytes, speed, eta,"
                 " created_at, completed_at, files, partials, download_dir,"
-                " replaced_by, live, video_id, follow_id, note, paused_reason)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " replaced_by, live, video_id, follow_id, note, paused_reason,"
+                " duplicate_of)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(id) DO UPDATE SET status=excluded.status,"
                 " title=excluded.title, filepath=excluded.filepath,"
                 " error=excluded.error, downloaded_bytes=excluded.downloaded_bytes,"
@@ -868,7 +893,8 @@ class JobManager:
                 " video_id=excluded.video_id,"
                 " follow_id=excluded.follow_id,"
                 " note=excluded.note,"
-                " paused_reason=excluded.paused_reason",
+                " paused_reason=excluded.paused_reason,"
+                " duplicate_of=excluded.duplicate_of",
                 (
                     jid, job["url"], job.get("fmt"), job.get("preset"),
                     job.get("playlist_items"),
@@ -892,6 +918,7 @@ class JobManager:
                     job.get("follow_id"),
                     job.get("note"),
                     job.get("paused_reason"),
+                    job.get("duplicate_of"),
                 ),
             )
             self._persisted_ids.add(jid)
@@ -1029,6 +1056,7 @@ class JobManager:
             # which follow grabbed it (None for a hand-made job)
             "video_id": (video_id or None),
             "follow_id": (follow_id or None),
+            "duplicate_of": None,
             # in memory only: a resume after a restart downloads the picture
             # alone rather than failing, which is what it did before
             "audio_url": audio_url,
@@ -1121,6 +1149,58 @@ class JobManager:
                 if j.get("video_id") == video_id and j.get("status") == "completed":
                     return True
         return False
+
+    def _find_on_disk_copy(self, video_id: str,
+                           exclude_job_id: str | None = None) -> dict | None:
+        """Return the existing completed job id and filename if its file is on disk."""
+        if not video_id or not self.has_video(video_id):
+            return None
+        with self._lock:
+            candidates = [
+                {
+                    "id": j["id"],
+                    "filepath": j.get("filepath"),
+                    "files": list(j.get("files") or []),
+                }
+                for j in self._jobs.values()
+                if j.get("id") != exclude_job_id
+                and j.get("video_id") == video_id
+                and j.get("status") == "completed"
+                and j.get("filepath")
+            ]
+        # stat outside the lock so slow storage never stalls other queue ops
+        for cand in reversed(candidates):
+            p = Path(str(cand["filepath"]))
+            if p.is_file():
+                return {"id": cand["id"], "filename": p.name}
+            if p.is_dir():
+                for f in cand["files"]:
+                    fp = Path(str(f))
+                    if fp.is_file():
+                        return {"id": cand["id"], "filename": fp.name}
+        return None
+
+    def _cleanup_duplicate_partials(self, job: dict,
+                                    *extra_paths: str | None) -> None:
+        """Remove any .part/temp files this attempt touched, never real media."""
+        seen: set[Path] = set()
+        for raw in [job.get("filepath"), *(job.get("partials") or []), *extra_paths]:
+            if not raw:
+                continue
+            p = Path(str(raw))
+            try:
+                self._require_inside(p, job)
+            except ValueError:
+                continue
+            # only remove partial suffixes so an existing target with the same
+            # name as the skipped duplicate is never unlinked
+            if p.name.endswith((".part", ".ytdl", ".temp")) or ".part-Frag" in p.name:
+                if p.is_file():
+                    seen.add(p)
+            for part in self._partials_for(p):
+                seen.add(part)
+        for part in seen:
+            part.unlink(missing_ok=True)
 
     def list(self) -> list[dict]:
         with self._lock:
@@ -1905,6 +1985,10 @@ class JobManager:
             self._capacity = max(1, int(n))
             self._cap_cv.notify_all()
 
+    def set_skip_duplicates(self, enabled: bool) -> None:
+        """Live-toggle duplicate skipping for runs that have not checked yet."""
+        self._skip_duplicates = bool(enabled)
+
     def _ensure_workers(self) -> None:
         """Start the pool once, at the first queued job."""
         with self._lock:
@@ -2457,6 +2541,12 @@ class JobManager:
         last_save = time.monotonic()
         last_partials_len = len(job.get("partials") or [])
         last_had_fp = bool(job.get("filepath"))
+        dup_checked = False
+        overrides = job.get("overrides") or {}
+        skip_dups = bool(overrides.get("skip_duplicates", self._skip_duplicates))
+        if overrides.get("archive_ignore"):
+            # "download even if archived" also means bypass library dedupe
+            skip_dups = False
 
         def _will_mux(d_info: dict) -> bool:
             if (opts.get("postprocessors") or opts.get("merge_output_format")
@@ -2468,7 +2558,7 @@ class JobManager:
                     and d_info.get("vcodec") != "none")
 
         def hook(d):
-            nonlocal last_save, last_partials_len, last_had_fp
+            nonlocal last_save, last_partials_len, last_had_fp, dup_checked
             now = time.monotonic()
             self._last_tick[job["id"]] = now
             if not job.get("live") and (d.get("info_dict") or {}).get("is_live"):
@@ -2488,6 +2578,22 @@ class JobManager:
                 self._save(job)
                 last_save = now
                 return
+            if (not dup_checked and skip_dups
+                    and job.get("playlist_items") is None
+                    and d.get("status") == "downloading"):
+                vid = str(d_info.get("id") or job.get("video_id") or "").strip()
+                if vid:
+                    dup_checked = True
+                    dup = self._find_on_disk_copy(vid, exclude_job_id=job["id"])
+                    if dup is not None:
+                        raise _AlreadyInLibrary(
+                            vid,
+                            dup["id"],
+                            dup["filename"],
+                            title=d_info.get("title"),
+                            part_target=d.get("filename"),
+                            tmp_target=d.get("tmpfilename"),
+                        )
             # Record the target as soon as yt-dlp names it. A cancelled or
             # failed download used to keep `filepath = None`, so deleting the
             # row left its `.part` (and every playlist entry already written)
@@ -2687,6 +2793,23 @@ class JobManager:
             if subs_skipped:
                 job["note"] = (f"subtitles could not be fetched ({subs_skipped})"
                                " — downloaded without them")
+            if (not dup_checked and skip_dups
+                    and job.get("playlist_items") is None
+                    and not opts.get("download_archive")
+                    and not opts.get("download_ranges")
+                    and (info or {}).get("_type") != "playlist"):
+                vid = str((info or {}).get("id") or job.get("video_id") or "").strip()
+                req0 = ((info or {}).get("requested_downloads") or [{}])[0]
+                reported = req0.get("filepath") or (info or {}).get("filepath")
+                if vid and not reported:
+                    dup = self._find_on_disk_copy(vid, exclude_job_id=job["id"])
+                    if dup is not None:
+                        raise _AlreadyInLibrary(
+                            vid,
+                            dup["id"],
+                            dup["filename"],
+                            title=(info or {}).get("title"),
+                        )
             if (info or {}).get("_type") == "playlist":
                 entries = [e for e in (info.get("entries") or []) if e]
                 job["title"] = info.get("title") or "playlist"
@@ -2752,6 +2875,18 @@ class JobManager:
                         req = (info.get("requested_downloads") or [{}])[0]
                         job["filepath"] = req.get("filepath") or info.get("filepath")
                     else:
+                        if skip_dups and job.get("playlist_items") is None:
+                            vid = str((info or {}).get("id")
+                                      or job.get("video_id") or "").strip()
+                            dup = (self._find_on_disk_copy(
+                                vid, exclude_job_id=job["id"]) if vid else None)
+                            if dup is not None:
+                                raise _AlreadyInLibrary(
+                                    vid,
+                                    dup["id"],
+                                    dup["filename"],
+                                    title=(info or {}).get("title"),
+                                )
                         job["note"] = "already on disk — nothing was fetched"
                 # the finished file (after any conversion) is what the row
                 # owns; the hook may also have recorded the pre-conversion
@@ -2824,6 +2959,27 @@ class JobManager:
                     # a finished job with a caveat says so on its card
                     job["note"] = "; ".join(
                         ([job["note"]] if job.get("note") else []) + extra)
+                self._publish_terminal(
+                    job, status="completed",
+                    completed_at=datetime.now(timezone.utc).isoformat())
+        except _AlreadyInLibrary as e:
+            self._cleanup_duplicate_partials(job, e.part_target, e.tmp_target)
+            with self._lock:
+                if _stop_requested(job):
+                    return
+                if not job.get("title") and e.title:
+                    job["title"] = e.title
+                job["filepath"] = None
+                job["files"] = None
+                job["partials"] = None
+                job["error"] = None
+                job["video_id"] = e.video_id
+                job["duplicate_of"] = e.existing_id
+                job["note"] = f"already in the library — {e.filename}"
+                job["progress"] = {
+                    "downloaded_bytes": 0, "total_bytes": None,
+                    "speed": None, "eta": None,
+                }
                 self._publish_terminal(
                     job, status="completed",
                     completed_at=datetime.now(timezone.utc).isoformat())

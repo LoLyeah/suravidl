@@ -958,7 +958,18 @@ const STRINGS = { en: {}, id: {
     "Tanpa %(id)s, benturan nama dengan video lain akan disisipi id sebelum ekstensi, jadi tidak ada yang tertimpa.",
   "waiting for space": "menunggu ruang kosong",
   "The disk is full — {free} free in {dir}, {needed} needed. Downloads continue by themselves once space is free.":
-    "Disk penuh — tersisa {free} di {dir}, butuh {needed}. Unduhan akan lanjut otomatis setelah ada ruang kosong."
+    "Disk penuh — tersisa {free} di {dir}, butuh {needed}. Unduhan akan lanjut otomatis setelah ada ruang kosong.",
+  "Search queue…": "Cari antrean…",
+  "Search queue": "Cari antrean",
+  "Sort queue": "Urutkan antrean",
+  "Newest first": "Terbaru dulu",
+  "Oldest first": "Terlama dulu",
+  "Largest first": "Terbesar dulu",
+  "Name A–Z": "Nama A–Z",
+  "No downloads match \"{q}\".": "Tidak ada unduhan yang cocok dengan \"{q}\".",
+  "Don't download a video you already have": "Jangan unduh video yang sudah kamu punya",
+  "matched by the site's own id — the earlier file must still be on disk":
+    "dicocokkan lewat id situs — file sebelumnya harus masih ada di disk"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1010,6 +1021,8 @@ const QUEUE_BUCKETS = {
   stopped: ["cancelled", "paused"],
 };
 let QFILTER = "all";   // session-only: a filter that survives a reload is a trap
+let QSEARCH = "";      // session-only: search words over LAST_JOBS
+let QSORT = "new";     // session-only: new | old | big | name
 let DESKTOP = false;
 let APP_INFO = null;   // /app/info payload (desktop capabilities)
 
@@ -4076,20 +4089,40 @@ function queueBucket(status) {
 
 let QUEUE_FILTERED = false;
 
-/** Apply QFILTER to the rows on screen right now and say what got hidden,
- *  so a filtered view never reads as an empty queue. */
+/** Lowercase haystack across the fields a user expects search to hit. */
+function jobSearchHaystack(j) {
+  if (!j) return "";
+  // baseName keeps folder prefixes out of matches so only the filename hits
+  const file = j.filepath ? baseName(j.filepath) : "";
+  return [j.title, j.url, j.note, j.error, file, j.video_id]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
+}
+
+function searchWords(q) {
+  return String(q || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** Apply QFILTER and QSEARCH to the rows on screen right now and say what got
+ *  hidden, so a filtered or searched view never reads as an empty queue. */
 function applyQueueFilter() {
-  if (QFILTER === "all" && !QUEUE_FILTERED) return;
+  const words = searchWords(QSEARCH);
+  if (QFILTER === "all" && !words.length && !QUEUE_FILTERED) return;
   const box = $("jobs");
   if (!box) return;
-  // the failure caption belongs to the All view only (v0.46.7)
-  box.querySelectorAll(".jgroup").forEach((g) =>
-    g.classList.toggle("hidden", QFILTER !== "all"));
-  let hidden = 0;
+  const byId = new Map((LAST_JOBS || []).map((j) => [j.id, j]));
+  let shown = 0, hidden = 0, shownFiled = 0, shownFailed = 0;
   for (const row of box.querySelectorAll(".job")) {
-    const show = QFILTER === "all" ||
-                 queueBucket(row.dataset.status || "") === QFILTER;
+    const bucket = queueBucket(row.dataset.status || "");
+    const job = byId.get(row.dataset.id);
+    const searchOk = !words.length ||
+      (job ? words.every((w) => jobSearchHaystack(job).includes(w)) : false);
+    const show = (QFILTER === "all" || bucket === QFILTER) && searchOk;
     if (show) {
+      shown += 1;
+      if (bucket === "filed") shownFiled += 1;
+      else if (bucket === "error") shownFailed += 1;
       // a filter flipped mid-flight reverses cleanly: clear whatever the
       // previous pass on this row started (v0.42.1)
       if (row._hideT) { clearTimeout(row._hideT); row._hideT = 0; }
@@ -4106,7 +4139,11 @@ function applyQueueFilter() {
         if (row._hideT) { clearTimeout(row._hideT); row._hideT = 0; }
         const matches = QFILTER === "all" ||
           queueBucket(row.dataset.status || "") === QFILTER;
-        if (matches) { row.classList.remove("leaving"); return; }
+        const curWords = searchWords(QSEARCH);
+        const curJob = (LAST_JOBS || []).find((j) => j.id === row.dataset.id);
+        const curSearch = !curWords.length ||
+          (curJob ? curWords.every((w) => jobSearchHaystack(curJob).includes(w)) : false);
+        if (matches && curSearch) { row.classList.remove("leaving"); return; }
         row.classList.add("hidden");
         row.classList.remove("leaving");
       };
@@ -4125,21 +4162,31 @@ function applyQueueFilter() {
       hidden += 1;   // already hidden, or on its way: it still counts
     }
   }
+  // the failure caption belongs to the All view only (v0.46.7) and hides
+  // when a search leaves either side of the divider empty
+  const hideGroup = QFILTER !== "all" || (words.length > 0 && (!shownFiled || !shownFailed));
+  box.querySelectorAll(".jgroup").forEach((g) =>
+    g.classList.toggle("hidden", hideGroup));
   const empty = $("filterEmpty");
   if (empty) {
     empty.classList.toggle("hidden", hidden === 0);
     const say = empty.querySelector(".say");
     if (say) {
-      say.textContent = hidden === 1
-        ? t("1 job hidden by this filter")
-        : t("{n} jobs hidden by this filter", { n: hidden });
+      const q = String(QSEARCH || "").trim();
+      if (q && shown === 0) {
+        say.textContent = t('No downloads match "{q}".', { q: q });
+      } else {
+        say.textContent = hidden === 1
+          ? t("1 job hidden by this filter")
+          : t("{n} jobs hidden by this filter", { n: hidden });
+      }
     }
   }
-  QUEUE_FILTERED = QFILTER !== "all" || hidden > 0;
+  QUEUE_FILTERED = QFILTER !== "all" || !!words.length || hidden > 0;
 }
 
-/** The chips row: one pick at a time, announced; "Show all" is the way back
- *  from the counted line. */
+/** The chips row, search input and sort picker: session-only controls over
+ *  LAST_JOBS; "Show all" clears both search and filter. */
 function wireQueueFilters() {
   const row = $("queueFilters");
   if (!row) return;
@@ -4154,8 +4201,28 @@ function wireQueueFilters() {
     }
     applyQueueFilter();
   });
+  const search = $("queueSearch");
+  if (search) {
+    search.oninput = () => {
+      QSEARCH = search.value || "";
+      applyQueueFilter();
+    };
+  }
+  const sortSel = $("queueSort");
+  if (sortSel) {
+    sortSel.onchange = () => {
+      QSORT = sortSel.value || "new";
+      applyQueueSort();
+    };
+  }
   const all = $("filterAll");
-  if (all) all.onclick = () => row.querySelector('[data-qfilter="all"]').click();
+  if (all) {
+    all.onclick = () => {
+      QSEARCH = "";
+      if (search) search.value = "";
+      row.querySelector('[data-qfilter="all"]').click();
+    };
+  }
 }
 
 let JOBS_SEQ = 0;
@@ -4266,11 +4333,78 @@ function onFailed(j) {
           { name: name, why: why }), "bad", { actions: actions });
 }
 
+/** Within a status rank, order rows by the session's QSORT picker. */
+function compareJobsBySort(a, b) {
+  if (QSORT === "old") {
+    const ac = a.created_at || "", bc = b.created_at || "";
+    return ac < bc ? -1 : ac > bc ? 1 : 0;
+  }
+  if (QSORT === "big") {
+    const as = a.size_bytes != null ? Number(a.size_bytes) : -1;
+    const bs = b.size_bytes != null ? Number(b.size_bytes) : -1;
+    if (bs !== as) return bs - as;
+  } else if (QSORT === "name") {
+    const an = (a.title || (a.filepath ? baseName(a.filepath) : "") || a.url || "").toLowerCase();
+    const bn = (b.title || (b.filepath ? baseName(b.filepath) : "") || b.url || "").toLowerCase();
+    const cmp = an.localeCompare(bn);
+    if (cmp !== 0) return cmp;
+  }
+  const ac = a.created_at || "", bc = b.created_at || "";
+  return bc < ac ? -1 : bc > ac ? 1 : 0;
+}
+
+/** Status rank leads (so the "N failed" caption stays between filed and
+ *  failed); QSORT only orders within each rank. */
+function sortQueueJobs(jobs) {
+  const rank = (j) => {
+    const b = queueBucket(j.status);
+    return b === "active" ? 0 : b === "filed" ? 1 : b === "stopped" ? 2 : 3;
+  };
+  return [...(jobs || [])].sort((a, b) => {
+    const d = rank(a) - rank(b);
+    if (d !== 0) return d;
+    return compareJobsBySort(a, b);
+  });
+}
+
+/** Reorder the already-rendered queue rows from LAST_JOBS without a fetch. */
+function applyQueueSort() {
+  const box = $("jobs");
+  if (!box || !LAST_JOBS.length) return;
+  const list = sortQueueJobs(LAST_JOBS);
+  const byId = new Map();
+  box.querySelectorAll(".job").forEach((r) => byId.set(r.dataset.id, r));
+  let prev = null, firstFailed = null, firstFiled = null;
+  for (const j of list) {
+    const row = byId.get(j.id);
+    if (!row) continue;
+    if (!firstFailed && (j.status === "error" || j.status === "interrupted")) firstFailed = row;
+    if (!firstFiled && j.status === "completed") firstFiled = row;
+    let anchor = prev ? prev.nextElementSibling : box.firstElementChild;
+    while (anchor && (anchor.classList.contains("leaving") ||
+                      anchor.classList.contains("jgroup"))) {
+      anchor = anchor.nextElementSibling;
+    }
+    if (row !== anchor) box.insertBefore(row, anchor);
+    prev = row;
+  }
+  const g = box.querySelector(".jgroup");
+  if (g && firstFailed && firstFiled && g.nextElementSibling !== firstFailed) {
+    box.insertBefore(g, firstFailed);
+  }
+  applyQueueFilter();
+}
+
 /** The bins rail: the last few finished takes, newest first (v0.37.0). */
 function renderBins(list) {
   const box = $("binsList");
   if (!box) return;
-  const filed = (list || []).filter((j) => j.status === "completed");
+  const filed = (list || []).filter((j) => j.status === "completed")
+    .sort((a, b) => {
+      const ac = a.completed_at || a.created_at || "";
+      const bc = b.completed_at || b.created_at || "";
+      return bc < ac ? -1 : bc > ac ? 1 : 0;
+    });
   const count = $("binsCount");
   if (count) count.textContent = filed.length ? String(filed.length) : "";
   // v0.47.26: this ran on every 1.2s poll and re-created every .bin button,
@@ -4372,22 +4506,14 @@ async function refreshJobs() {
     if (stale) stale.remove();
     // v0.40.2: the sieve's chips follow the queue's real emptiness
     $("queueFilters").classList.toggle("hidden", !jobs.length);
+    if ($("queueControls")) $("queueControls").classList.toggle("hidden", !jobs.length);
     // the static boot line ("Checking the queue…") yields to real content
     const boot = box.querySelector("#jobsInitial");
     if (boot) boot.remove();
     // v0.46.7: success leads — running first, then filed, then failures
     // gathered at the end under a quiet caption (critique round 2: newest-
     // first landed three rose rows above the two finished takes)
-    const rank = (j) => {
-      const b = queueBucket(j.status);
-      return b === "active" ? 0 : b === "filed" ? 1 : b === "stopped" ? 2 : 3;
-    };
-    const list = jobs.sort((a, b) => {
-      const d = rank(a) - rank(b);
-      if (d !== 0) return d;
-      const ac = a.created_at || "", bc = b.created_at || "";
-      return bc < ac ? -1 : bc > ac ? 1 : 0;
-    });
+    const list = sortQueueJobs(jobs);
     // a finish that speaks: the FIRST poll that sees a job become completed
     // says so — once (v0.37.0)
     const seen = new Set();
@@ -5686,6 +5812,7 @@ async function loadSettings() {
     $("setSubAuto").checked = !!s.subtitles_auto;
     $("setSbMode").value = s.sponsorblock_mode || "off";
     $("setSbCats").value = s.sponsorblock_categories || "";
+    if ($("setSkipDuplicates")) $("setSkipDuplicates").checked = s.skip_duplicates !== false;
     $("setArchive").checked = !!s.archive;
     $("setFragments").value = s.fragments != null ? s.fragments : 1;
     $("setRetries").value = s.retries != null ? s.retries : 10;
@@ -6384,6 +6511,7 @@ function settingsFormPayload() {
       subtitles_to_srt: $("setSubSrt").checked,
       sponsorblock_mode: $("setSbMode").value,
       sponsorblock_categories: $("setSbCats").value.trim(),
+      skip_duplicates: $("setSkipDuplicates") ? $("setSkipDuplicates").checked : true,
       archive: $("setArchive").checked,
       fragments: Number($("setFragments").value),
       retries: Number($("setRetries").value),
