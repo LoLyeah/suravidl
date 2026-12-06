@@ -375,47 +375,8 @@ def test_minimize_action_routes_per_platform(monkeypatch):
     assert engine_main._minimize_action(win, tray_ok=False) == win.minimize
 
 
-# ---------- the motion probe: read it, log it, nudge once if hidden ----------
-class _ProbeWindow(_Window):
-    def __init__(self, states):
-        super().__init__(native=_Rec())
-        self._states = list(states)
-        self.scripts = []
-
-    def evaluate_js(self, script):
-        self.scripts.append(script)
-        return self._states.pop(0)
-
-
-def test_motion_probe_logs_state(monkeypatch, capsys):
-    monkeypatch.setattr(engine_main, "_MOTION_SETTLE", 0)
-    win = _ProbeWindow([{"v": "visible", "r": False}])
-    engine_main._motion_probe(win)
-    out = capsys.readouterr().out
-    assert "visibilityState" in out and "visible" in out
-    assert not win.native.calls, "no nudge when the page is visible"
-
-
-def test_motion_probe_nudges_when_hidden(monkeypatch, capsys):
-    monkeypatch.setattr(engine_main, "_MOTION_SETTLE", 0)
-    win = _ProbeWindow([{"v": "hidden", "r": False},
-                        {"v": "visible", "r": False}])
-    engine_main._motion_probe(win)
-    out = capsys.readouterr().out
-    assert "orderFront_" in [c[0] for c in win.native.calls]
-    assert "after nudge" in out and "visible" in out
-
-
-def test_probe_script_reads_both_switches():
-    src = MAIN[MAIN.find("def _motion_probe"):]
-    src = src[:src.find("\ndef ")]
-    assert "visibilityState" in src
-    assert "prefers-reduced-motion" in src
-
-
-def test_ready_path_starts_the_probe_and_wires_the_action():
-    assert "_start_motion_probe(window)" in MAIN
-    assert "threading.Thread" in MAIN
+def test_ready_path_wires_the_minimize_action():
+    assert "_start_motion_probe" not in MAIN
     assert '"minimize": _minimize_action(window' in MAIN
 
 

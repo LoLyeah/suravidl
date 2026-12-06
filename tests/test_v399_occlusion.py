@@ -19,7 +19,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
-PROBE = (ROOT / "scripts" / "mac_motion_probe.py").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 
@@ -49,22 +48,6 @@ def test_the_shell_never_touches_the_deprecated_transparency_path():
     # the deprecation warning the user's run surfaced is pywebview's
     # setValue_forKey_('drawsTransparentBackground') — we never add more
     assert "_setDrawsTransparentBackground" not in MAIN
-
-
-def test_the_probe_walks_the_same_way_and_races_no_more():
-    assert "lookUpClass(\"WKWebView\")" in PROBE
-    assert "isKindOfClass_" in PROBE
-    # the first sample lands before the class is added, and the class is
-    # added inside the first rAF (after a style flush), not at parse time
-    assert "P.samples.push([0" in PROBE
-    assert "classList.add('go')" in PROBE
-    assert PROBE.index("requestAnimationFrame(function first()") < PROBE.index(
-        "classList.add('go')")
-
-
-def test_the_verdict_names_the_two_hidden_shapes():
-    assert "hidden at load only" in PROBE
-    assert "persistently hidden" in PROBE
 
 
 def test_the_calm_entry_retired_cleanly():

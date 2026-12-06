@@ -735,7 +735,6 @@ def _native_glass_ready(window) -> None:
 # pystray, no icon file — degrades to the previous plain minimize.
 
 _TRAY: dict = {}          # the live status item / tray icon + its window
-_MOTION_SETTLE = 2.5      # seconds the window lives before the motion probe
 
 
 def _on_main(fn) -> None:
@@ -918,58 +917,6 @@ def _minimize_action(window, tray_ok=True):
     if sys.platform == "darwin":
         return _darwin_minimize_action(window)
     return _tray_minimize_action(window)
-
-
-# ---------- the motion probe (v0.38.7) ----------
-# Two system-level switches can hold every animation still inside a
-# WebView: the user asking for reduced motion, and — a WebKit behaviour —
-# a page that reports itself hidden (transitions never tick while hidden).
-# The probe logs what the page sees, and re-fronts the window once when it
-# claims to be hidden: that state is sometimes stuck from launch.
-
-
-def _motion_probe(window) -> None:
-    def read():
-        try:
-            return window.evaluate_js(
-                "(function(){var m=window.matchMedia("
-                "'(prefers-reduced-motion: reduce)');"
-                "return {v: document.visibilityState, r: m.matches};})()"
-            ) or {}
-        except Exception:  # noqa: BLE001 - the page may not be up yet
-            return {}
-
-    try:
-        time.sleep(_MOTION_SETTLE)
-    except Exception:  # noqa: BLE001
-        pass
-    state = read()
-    print(f"SURAVIDL_MOTION visibilityState={state.get('v')!r} "
-          f"reduced-motion={state.get('r')!r}")
-    if state.get("v") != "hidden":
-        return
-    native = getattr(window, "native", None)
-    if native is None or not hasattr(native, "orderFront_"):
-        return
-    try:
-        _on_main(lambda: native.orderFront_(None))
-    except Exception:  # noqa: BLE001
-        return
-    try:
-        time.sleep(_MOTION_SETTLE)
-    except Exception:  # noqa: BLE001
-        pass
-    after = read()
-    print(f"SURAVIDL_MOTION after nudge: visibilityState={after.get('v')!r}")
-
-
-def _start_motion_probe(window) -> None:
-    """Run the probe off the GUI thread: it sleeps, the app must not."""
-    try:
-        threading.Thread(target=_motion_probe, args=(window,),
-                         daemon=True).start()
-    except Exception:  # noqa: BLE001
-        pass
 
 
 # ---------- the tally (v0.40.6) ----------
@@ -1662,7 +1609,6 @@ def main() -> None:
     if window is not None:
         def _ready():
             _native_glass_ready(window)   # runs once the GUI loop is up
-            _start_motion_probe(window)   # v0.38.7: log the motion state
             _start_badge_poller(window, url, token)   # v0.40.6: the tally
 
         try:

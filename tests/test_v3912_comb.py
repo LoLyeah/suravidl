@@ -14,20 +14,15 @@ is readable precisely when the freeze actually persists (the page stays
 `hidden` while the window is on screen), and hides when the state is
 healthy. Working as designed; no change.
 """
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
-PROBE = (ROOT / "scripts" / "mac_motion_probe.py").read_text()
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 from suravidl_engine import __main__ as engine_main
-
-sys.path.insert(0, str(ROOT / "scripts"))
-from mac_motion_probe import _tx, analyse  # noqa: E402
 
 
 # ---------- fixtures ---------------------------------------------------------
@@ -199,55 +194,6 @@ def test_the_ctypes_bridge_is_correct_and_falls_back():
     assert "None, ctypes.c_void_p" in MAIN         # void restype
     assert "CDLL(None)" in MAIN                     # already-loaded symbols first
     assert "/usr/lib/libobjc.A.dylib" in MAIN       # the guaranteed path last
-
-
-# ---------- the probe: it must report what it collected ----------------------
-
-def test_the_probe_reports_what_it_collected():
-    """The runner wrote spi["wk"]/spi["win"] while analyse() read
-    "spiWk"/"spiWin" — so every run printed "walk: MISS" and "?" no matter
-    what was found. The keys are one name now."""
-    assert '"spiWk": None' in PROBE and '"spiWin": None' in PROBE
-    assert 'spi["spiWk"] =' in PROBE and 'spi["spiWin"] =' in PROBE
-    assert 'payload.get("spiWk")' in PROBE
-    assert '"wk":' not in PROBE and '"win":' not in PROBE
-
-
-def test_tx_reads_identity_as_zero():
-    """WebKit reports an at-rest transform as "none"; dropping those samples
-    made a frozen-at-origin transition read as "not measured"."""
-    assert _tx([0, "none", "visible"]) == 0.0
-    assert _tx([0, "matrix(1, 0, 0, 1, 220, 0)", "visible"]) == 220.0
-    assert _tx([0, "matrix(1, 0, 0, 1, 0, 0)", "visible"]) == 0.0
-
-
-def _payload(samples, vis="visible"):
-    return {"visibility": vis, "lateVisibility": None,
-            "raf": list(range(0, 100, 16)), "timers": list(range(0, 500, 100)),
-            "samples": samples, "occ": 8194, "spiWk": True, "spiWin": None}
-
-
-def test_a_smooth_transition_is_never_verdict_skipped():
-    """The probe's own runs kept crying "the transition got skipped" over a
-    transition that advanced 0 -> 220 px — the load-transient hidden sample
-    outweighed the animation evidence."""
-    samples = [[0, "matrix(1, 0, 0, 1, 0, 0)", "hidden"],
-               [100, "matrix(1, 0, 0, 1, 82, 0)", "visible"],
-               [200, "matrix(1, 0, 0, 1, 155, 0)", "visible"],
-               [300, "matrix(1, 0, 0, 1, 220, 0)", "visible"]]
-    verdict = [ln for ln in analyse(_payload(samples)) if ln.startswith("VERDICT")][0]
-    assert "animating" in verdict
-    assert "skipped" not in verdict
-
-
-def test_a_skipped_transition_still_gets_the_load_verdict():
-    """Stuck at origin + born hidden IS the boot-window shape: keep naming it."""
-    samples = [[0, "none", "hidden"], [100, "none", "hidden"],
-               [200, "none", "visible"], [300, "none", "visible"]]
-    lines = analyse(_payload(samples, vis="hidden"))
-    verdict = [ln for ln in lines if ln.startswith("VERDICT")][0]
-    assert "skipped" in verdict or "persistently hidden" in verdict
-    assert "STUCK" in "\n".join(lines)              # and the raw shape is visible
 
 
 # ---------- the UI: door, toasts, timers, player, fold -----------------------

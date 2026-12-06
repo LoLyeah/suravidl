@@ -17,7 +17,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
-PROBE = (ROOT / "scripts" / "mac_motion_probe.py").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 from suravidl_engine import __main__ as engine_main
@@ -148,12 +147,6 @@ def test_no_parent_means_no_material():
 def test_the_code_pins_the_sibling_geometry():
     assert "webview_view.superview()" in MAIN
     assert "webview_view.frame()" in MAIN
-
-
-def test_the_probe_serves_a_real_url():
-    # inline html loads may never trigger the parenting navigation
-    assert "ThreadingHTTPServer" in PROBE
-    assert '"suravidl motion probe", url,' in PROBE
 
 
 def test_the_sibling_entry_retired_cleanly():

@@ -1150,10 +1150,10 @@ class JobManager:
                     return True
         return False
 
-    def _find_on_disk_copy(self, video_id: str,
-                           exclude_job_id: str | None = None) -> dict | None:
+    def library_copy(self, video_id: str,
+                     exclude_job_id: str | None = None) -> dict | None:
         """Return the existing completed job id and filename if its file is on disk."""
-        if not video_id or not self.has_video(video_id):
+        if not video_id:
             return None
         with self._lock:
             candidates = [
@@ -1179,6 +1179,45 @@ class JobManager:
                     if fp.is_file():
                         return {"id": cand["id"], "filename": fp.name}
         return None
+
+    def _finish_duplicate(
+        self,
+        job: dict,
+        *,
+        video_id: str,
+        existing_id: str,
+        filename: str,
+        title: str | None = None,
+        part_target: str | None = None,
+        tmp_target: str | None = None,
+    ) -> None:
+        self._cleanup_duplicate_partials(job, part_target, tmp_target)
+        with self._lock:
+            if _stop_requested(job):
+                return
+            if not job.get("title") and title:
+                job["title"] = title
+            job["filepath"] = None
+            job["files"] = None
+            job["partials"] = None
+            job["error"] = None
+            job["video_id"] = video_id
+            job["duplicate_of"] = existing_id
+            job["note"] = f"already in the library — {filename}"
+            job["progress"] = {
+                "downloaded_bytes": 0, "total_bytes": None,
+                "speed": None, "eta": None,
+            }
+            self._publish_terminal(
+                job, status="completed",
+                completed_at=datetime.now(timezone.utc).isoformat())
+
+    def _fire_complete(self, job: dict) -> None:
+        if job["status"] == "completed" and self.on_complete:
+            try:
+                self.on_complete(job)
+            except Exception:  # noqa: BLE001 - a hook must never kill a job
+                pass
 
     def _cleanup_duplicate_partials(self, job: dict,
                                     *extra_paths: str | None) -> None:
@@ -2547,6 +2586,20 @@ class JobManager:
         if overrides.get("archive_ignore"):
             # "download even if archived" also means bypass library dedupe
             skip_dups = False
+        if skip_dups and job.get("playlist_items") is None:
+            pre_vid = str(job.get("video_id") or "").strip()
+            if pre_vid:
+                dup = self.library_copy(pre_vid, exclude_job_id=job["id"])
+                if dup is not None:
+                    self._finish_duplicate(
+                        job,
+                        video_id=pre_vid,
+                        existing_id=dup["id"],
+                        filename=dup["filename"],
+                    )
+                    self._save(job)
+                    self._fire_complete(job)
+                    return
 
         def _will_mux(d_info: dict) -> bool:
             if (opts.get("postprocessors") or opts.get("merge_output_format")
@@ -2584,7 +2637,7 @@ class JobManager:
                 vid = str(d_info.get("id") or job.get("video_id") or "").strip()
                 if vid:
                     dup_checked = True
-                    dup = self._find_on_disk_copy(vid, exclude_job_id=job["id"])
+                    dup = self.library_copy(vid, exclude_job_id=job["id"])
                     if dup is not None:
                         raise _AlreadyInLibrary(
                             vid,
@@ -2802,7 +2855,7 @@ class JobManager:
                 req0 = ((info or {}).get("requested_downloads") or [{}])[0]
                 reported = req0.get("filepath") or (info or {}).get("filepath")
                 if vid and not reported:
-                    dup = self._find_on_disk_copy(vid, exclude_job_id=job["id"])
+                    dup = self.library_copy(vid, exclude_job_id=job["id"])
                     if dup is not None:
                         raise _AlreadyInLibrary(
                             vid,
@@ -2878,7 +2931,7 @@ class JobManager:
                         if skip_dups and job.get("playlist_items") is None:
                             vid = str((info or {}).get("id")
                                       or job.get("video_id") or "").strip()
-                            dup = (self._find_on_disk_copy(
+                            dup = (self.library_copy(
                                 vid, exclude_job_id=job["id"]) if vid else None)
                             if dup is not None:
                                 raise _AlreadyInLibrary(
@@ -2963,26 +3016,15 @@ class JobManager:
                     job, status="completed",
                     completed_at=datetime.now(timezone.utc).isoformat())
         except _AlreadyInLibrary as e:
-            self._cleanup_duplicate_partials(job, e.part_target, e.tmp_target)
-            with self._lock:
-                if _stop_requested(job):
-                    return
-                if not job.get("title") and e.title:
-                    job["title"] = e.title
-                job["filepath"] = None
-                job["files"] = None
-                job["partials"] = None
-                job["error"] = None
-                job["video_id"] = e.video_id
-                job["duplicate_of"] = e.existing_id
-                job["note"] = f"already in the library — {e.filename}"
-                job["progress"] = {
-                    "downloaded_bytes": 0, "total_bytes": None,
-                    "speed": None, "eta": None,
-                }
-                self._publish_terminal(
-                    job, status="completed",
-                    completed_at=datetime.now(timezone.utc).isoformat())
+            self._finish_duplicate(
+                job,
+                video_id=e.video_id,
+                existing_id=e.existing_id,
+                filename=e.filename,
+                title=e.title,
+                part_target=e.part_target,
+                tmp_target=e.tmp_target,
+            )
         except _DiskFull as e:
             self._pause_for_disk(job, target_dir, needed=e.needed, free=e.free)
         except _Cancelled:
@@ -3020,8 +3062,4 @@ class JobManager:
             if hls is not None:
                 hls.stop()
             self._save(job)
-        if job["status"] == "completed" and self.on_complete:
-            try:
-                self.on_complete(job)
-            except Exception:  # noqa: BLE001 - a hook must never kill a job
-                pass
+        self._fire_complete(job)

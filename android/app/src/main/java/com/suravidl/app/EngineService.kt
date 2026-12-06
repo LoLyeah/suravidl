@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -146,9 +147,17 @@ class EngineService : Service() {
         thread(name = "notifier") {
             while (polling) {
                 try {
-                    updateCount()
-                    importCompleted()
-                    syncWakeLock()
+                    val snapshot = if (engineError == null) {
+                        try {
+                            fetchJobs()
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    } else null
+                    val active = snapshot?.let { activeJobs(it) }
+                    updateCount(active)
+                    importCompleted(snapshot ?: JSONArray())
+                    syncWakeLock(active)
                 } catch (_: Throwable) {
                     // never let a polling hiccup kill the process
                 }
@@ -161,13 +170,11 @@ class EngineService : Service() {
     /** Keep the CPU awake while downloads are active (screen off / background). */
     private var wakeLock: PowerManager.WakeLock? = null
 
-    private fun syncWakeLock() {
-        val active = try {
-            activeJobs().size
-        } catch (_: Exception) {
-            return  // engine not answering; leave the lock as it is
-        }
-        if (active > 0) {
+    private fun syncWakeLock(active: List<JobBit>?) {
+        // null = the engine did not answer this tick. Leave the lock as it is:
+        // a 2 s hiccup must not let the CPU sleep mid-download.
+        if (active == null) return
+        if (active.isNotEmpty()) {
             if (wakeLock == null) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
                 wakeLock = pm.newWakeLock(
@@ -239,16 +246,7 @@ class EngineService : Service() {
      *  A playlist job names its own files (`files`); importing only its
      *  filepath (the download folder) was a no-op, so a finished playlist
      *  never showed up in the gallery (v0.21.1 audit). */
-    private fun importCompleted() {
-        val c = URL("http://127.0.0.1:$ENGINE_PORT/jobs").openConnection()
-            as HttpURLConnection
-        c.setRequestProperty("Authorization", "Bearer $token")
-        c.connectTimeout = 2000
-        val jobs = try {
-            JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("jobs")
-        } finally {
-            c.disconnect()
-        }
+    private fun importCompleted(jobs: JSONArray) {
         for (i in 0 until jobs.length()) {
             val j = jobs.getJSONObject(i)
             if (j.getString("status") != "completed") continue
@@ -315,12 +313,7 @@ class EngineService : Service() {
         val pct: Int, val speed: Double, val eta: Long,
     )
 
-    /**
-     * Everything the notification needs, from the same endpoint the UI polls.
-     * The old version counted rows and threw the numbers away; `jobs` already
-     * carries downloaded_bytes / total_bytes / speed / eta (v0.47.28).
-     */
-    private fun activeJobs(): List<JobBit> {
+    private fun fetchJobs(): JSONArray {
         val c = URL("http://127.0.0.1:$ENGINE_PORT/jobs").openConnection()
             as HttpURLConnection
         c.setRequestProperty("Authorization", "Bearer $token")
@@ -330,7 +323,17 @@ class EngineService : Service() {
         } finally {
             c.disconnect()
         }
-        val jobs = JSONObject(body).getJSONArray("jobs")
+        return JSONObject(body).getJSONArray("jobs")
+    }
+
+    /**
+     * Everything the notification needs, from the same endpoint the UI polls.
+     * The old version counted rows and threw the numbers away; `jobs` already
+     * carries downloaded_bytes / total_bytes / speed / eta (v0.47.28).
+     */
+    private fun activeJobs(): List<JobBit> = activeJobs(fetchJobs())
+
+    private fun activeJobs(jobs: JSONArray): List<JobBit> {
         val out = ArrayList<JobBit>(jobs.length())
         for (i in 0 until jobs.length()) {
             val j = jobs.getJSONObject(i)
@@ -418,11 +421,19 @@ class EngineService : Service() {
     }
 
     private fun updateCount() {
+        val jobs = if (engineError != null) null else try {
+            activeJobs()
+        } catch (_: Exception) {
+            null
+        }
+        updateCount(jobs)
+    }
+
+    private fun updateCount(jobs: List<JobBit>?) {
         val notification = if (engineError != null) {
             buildNotification(
                 "engine failed — log saved (${engineError!!.lineSequence().first()})", openApp = true)
         } else {
-            val jobs = try { activeJobs() } catch (_: Exception) { null }
             when {
                 jobs == null -> buildNotification("starting engine…", openApp = true)
                 jobs.isEmpty() -> buildNotification("engine running — no active downloads", openApp = true)

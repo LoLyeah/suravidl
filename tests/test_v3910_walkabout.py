@@ -15,7 +15,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
-PROBE = (ROOT / "scripts" / "mac_motion_probe.py").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 
@@ -24,7 +23,6 @@ def test_the_dressing_runs_when_the_page_is_loaded():
     # wait for that, not for the GUI loop
     assert "events.loaded" in MAIN
     assert "def _dress(" in MAIN
-    assert MAIN.index("events.loaded") < MAIN.index("_start_motion_probe")
 
 
 def test_the_material_is_idempotent():
@@ -34,12 +32,6 @@ def test_the_material_is_idempotent():
 
 def test_the_walk_climbs_the_superview_chain():
     assert "superview()" in MAIN.split("def _calm_page_visibility")[0]
-
-
-def test_the_probe_walks_late_and_reports_what_it_saw():
-    assert "retry" in PROBE.lower()
-    assert '"views"' in PROBE
-    assert "superview()" in PROBE
 
 
 def test_the_walkabout_entry_retired_cleanly():

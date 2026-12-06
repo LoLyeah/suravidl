@@ -6927,6 +6927,7 @@ function focusWindow() {
 }
 
 async function checkHandoff() {
+  if (document.hidden || window.AndroidHost) return;
   let items = [];
   try {
     ({ items } = await api("/handoff"));

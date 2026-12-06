@@ -560,7 +560,7 @@ def create_app(download_dir, auth_token: str | None = None,
         return flat_entries(url, settings.get())
 
     def _follow_queue(entry: dict, follow: dict):
-        if manager.has_video(entry["id"]):
+        if manager.library_copy(entry["id"]) is not None:
             return None                # already had this one: never re-grab
         job = manager.create(entry["url"], preset=follow.get("preset"),
                              video_id=entry["id"], follow_id=follow["id"])
