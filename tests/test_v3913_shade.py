@@ -31,7 +31,7 @@ def test_the_darwin_page_carries_its_own_wash():
     assert ('html[data-host="darwin-glass"] body { background: '
             'var(--darwin-wash, transparent); }') in CSS
     washes = re.findall(r"--darwin-wash:\s*rgba\(([\d\s,.]+)\)", CSS)
-    assert len(washes) == 3, "one wash per theme block"
+    assert len(washes) == 5, "one wash per theme block"
     for w in washes:
         alpha = float(w.split(",")[3])
         assert alpha >= .86, f"wash {w} lets the wallpaper past the contrast floor"

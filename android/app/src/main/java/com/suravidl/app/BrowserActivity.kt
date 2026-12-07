@@ -904,6 +904,8 @@ class BrowserActivity : AppCompatActivity() {
                 .optString("theme", "dark")) {
                 "light" -> MainActivity.BG_LIGHT
                 "amoled" -> MainActivity.BG_AMOLED
+                "cutting" -> MainActivity.BG_CUTTING
+                "grading" -> MainActivity.BG_GRADING
                 else -> MainActivity.BG_DARK
             }
         } finally {

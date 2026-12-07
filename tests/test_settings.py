@@ -61,9 +61,10 @@ def test_theme_and_glass_validation(tmp_path):
     c2 = TestClient(make_app(tmp_path))
     s2 = c2.get("/settings", headers=AUTH).json()
     assert s2["theme"] == "amoled" and s2["glass"] == "liquid"
-    # light is valid too
-    assert c.post("/settings", headers=AUTH,
-                  json={"theme": "light"}).json()["theme"] == "light"
+    # light, cutting, grading are valid too
+    for th in ("light", "cutting", "grading"):
+        assert c.post("/settings", headers=AUTH,
+                      json={"theme": th}).json()["theme"] == th
     # junk is rejected
     assert c.post("/settings", headers=AUTH,
                   json={"theme": "neon"}).status_code == 400

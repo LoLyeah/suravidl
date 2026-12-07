@@ -31,8 +31,8 @@ def test_the_header_mark_is_drawn_svg_not_a_letter():
 
 
 def test_the_mark_is_two_tones_from_theme_variables():
-    # dark (default) and amoled: the cream chip at night
-    assert CSS.count(f"--mark-tile: {CREAM}") == 2
+    # dark (default), amoled, cutting, and grading: the cream chip at night
+    assert CSS.count(f"--mark-tile: {CREAM}") == 4
     # light: the pine tile
     assert f"--mark-tile: {PINE}" in CSS
     # and the arrow always reads against its tile

@@ -66,7 +66,7 @@ def test_scrollbars_carry_the_palette():
 
 
 def test_selection_and_the_caret_are_themed():
-    for theme in ("dark", "light", "amoled"):
+    for theme in ("dark", "light", "amoled", "cutting", "grading"):
         assert "--sel:" in _theme_block(theme), f"{theme} has no selection tint"
     assert "::selection { background: var(--sel" in CSS
     assert "caret-color: var(--accent)" in CSS
@@ -101,6 +101,6 @@ def test_placeholders_meet_the_contrast_floor():
     to the browser's own grey (4.3:1) — both under the floor for placeholder
     text. Placeholders now carry their own per-theme token."""
     assert "input::placeholder, textarea::placeholder { color: var(--ph); }" in CSS
-    for theme in ("dark", "light", "amoled"):
+    for theme in ("dark", "light", "amoled", "cutting", "grading"):
         assert "--ph:" in _theme_block(theme), f"{theme} has no placeholder tone"
     assert ".paste input::placeholder { color: var(--dim); }" not in CSS

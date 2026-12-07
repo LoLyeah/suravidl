@@ -477,7 +477,8 @@ def _install_material(window, AppKit, Foundation) -> bool:
         except Exception:  # noqa: BLE001 - the default stands
             pass
         named = ("NSAppearanceNameDarkAqua"
-                 if theme in ("dark", "amoled") else "NSAppearanceNameAqua")
+                 if theme in ("dark", "amoled", "cutting", "grading")
+                 else "NSAppearanceNameAqua")
         if not _MATERIAL_LOCK.acquire(blocking=False):
             return True   # an insert is already in flight for this window
 

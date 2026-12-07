@@ -27,10 +27,12 @@ def test_the_theme_chips_read_the_pair():
     assert ".sw-light  { background: linear-gradient(135deg, #f0ede8 45%, var(--pv-deep) 46%" in CSS
     assert ".sw-dark   { background: linear-gradient(135deg, #14181d 45%, var(--pv-bright) 46%" in CSS
     assert ".sw-amoled { background: linear-gradient(135deg, #000 60%, var(--pv-bright) 61%" in CSS
+    assert ".sw-cutting { background: linear-gradient(135deg, #1d1916 45%, var(--pv-bright) 46%" in CSS
+    assert ".sw-grading { background: linear-gradient(135deg, #272728 45%, var(--pv-bright) 46%" in CSS
 
 
 def test_no_theme_chip_is_painted_amber():
-    for cls in ("sw-light", "sw-dark", "sw-amoled"):
+    for cls in ("sw-light", "sw-dark", "sw-amoled", "sw-cutting", "sw-grading"):
         block = re.search(rf"\.{cls}\s*\{{([^}}]*)\}}", CSS).group(1)
         assert "#e8a33e" not in block, cls
         assert "var(--pv-" in block, cls

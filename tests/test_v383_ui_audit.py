@@ -208,8 +208,8 @@ def test_the_pine_scheme_swaps_the_accent_set_per_theme():
 
 def test_the_hardcoded_button_ink_is_tokenized():
     assert "--accent-fg:" in CSS and "--accent-glow:" in CSS
-    # the ink survives only as the three token declarations, never inline
-    assert CSS.count("#1a1305") == 3
+    # the ink survives only as the theme token declarations, never inline
+    assert CSS.count("#1a1305") == 5
     assert "color: #1a1305" not in CSS
     assert "var(--accent-glow)" in CSS
 
