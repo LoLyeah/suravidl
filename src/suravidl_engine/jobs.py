@@ -180,7 +180,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     note TEXT,
     follow_id TEXT,
     paused_reason TEXT,
-    duplicate_of TEXT
+    duplicate_of TEXT,
+    page_url TEXT
 )
 """
 
@@ -731,6 +732,14 @@ class JobManager:
                     # id of the completed job whose on-disk file caused a skip
                     self._con.execute(
                         "ALTER TABLE jobs ADD COLUMN duplicate_of TEXT")
+                if "page_url" not in cols:
+                    # the page a sniffed find came from (v0.50.1): the route
+                    # a silent result retries through. It lived in memory
+                    # only, so a restart — or any pause, whose resume builds
+                    # a new row from the old one — dropped it and stranded
+                    # the .part bytes behind an expired CDN URL
+                    self._con.execute(
+                        "ALTER TABLE jobs ADD COLUMN page_url TEXT")
                 if version < SCHEMA_VERSION:
                     # raise the stamp for carried-forward databases (1 -> 2
                     # at v0.45.26); the gate stays for future versioned
@@ -833,6 +842,7 @@ class JobManager:
         job["live"] = bool(job.get("live"))
         job["video_id"] = job.get("video_id") or None
         job["follow_id"] = job.get("follow_id") or None
+        job["page_url"] = job.get("page_url") or None
         # v0.46.10 audit A/F1: a caveat that rides the row must ride the DB
         job["note"] = job.get("note") or None
         job["paused_reason"] = job.get("paused_reason") or None
@@ -879,8 +889,8 @@ class JobManager:
                 " filepath, error, downloaded_bytes, total_bytes, speed, eta,"
                 " created_at, completed_at, files, partials, download_dir,"
                 " replaced_by, live, video_id, follow_id, note, paused_reason,"
-                " duplicate_of)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " duplicate_of, page_url)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(id) DO UPDATE SET status=excluded.status,"
                 " title=excluded.title, filepath=excluded.filepath,"
                 " error=excluded.error, downloaded_bytes=excluded.downloaded_bytes,"
@@ -894,7 +904,8 @@ class JobManager:
                 " follow_id=excluded.follow_id,"
                 " note=excluded.note,"
                 " paused_reason=excluded.paused_reason,"
-                " duplicate_of=excluded.duplicate_of",
+                " duplicate_of=excluded.duplicate_of,"
+                " page_url=excluded.page_url",
                 (
                     jid, job["url"], job.get("fmt"), job.get("preset"),
                     job.get("playlist_items"),
@@ -919,6 +930,7 @@ class JobManager:
                     job.get("note"),
                     job.get("paused_reason"),
                     job.get("duplicate_of"),
+                    job.get("page_url"),
                 ),
             )
             self._persisted_ids.add(jid)
@@ -967,8 +979,10 @@ class JobManager:
         free = _disk_free(target_dir)
         disk_low = free is not None and free < DISK_FLOOR_BYTES
 
-        # The page a find came from. Kept in memory only: it exists to retry a
-        # silent download through yt-dlp once, not to outlive the run.
+        # The page a find came from: the route a silent result retries
+        # through. It rides the row (v0.50.1) because a restart, a pause, or a
+        # crash used to drop it — the successor then had no way back to the
+        # page and its .part bytes died behind an expired CDN URL.
         page_url = (page_url or "").strip() or None
         if page_url:
             if len(page_url) > URL_MAX:
@@ -1404,7 +1418,11 @@ class JobManager:
                               raw_args=patch.get("raw_args", src.get("raw_args")),
                               overrides=overrides,
                               download_dir=src.get("download_dir"),
-                              partials=src.get("partials"))
+                              partials=src.get("partials"),
+                              # the route, not just the file (v0.50.1): a
+                              # resumed sniffed job must still know the page
+                              # it came from
+                              page_url=src.get("page_url"))
         except BaseException:
             # a failed build must not leave the claim set: the row would
             # look "being resumed" forever (queue full, bad patch)

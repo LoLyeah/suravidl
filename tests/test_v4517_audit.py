@@ -107,7 +107,9 @@ def test_the_jobs_own_folder_wins_at_execution():
 
 
 def test_a_successor_inherits_the_partials():
-    assert 'partials=src.get("partials"))' in JOBS
+    # the successor call has gained arguments since (page_url, v0.50.1), so
+    # this pins the inheritance itself, not the call's closing punctuation
+    assert 'partials=src.get("partials")' in JOBS
     assert '"partials": list(partials) if partials else None,' in JOBS
 
 
