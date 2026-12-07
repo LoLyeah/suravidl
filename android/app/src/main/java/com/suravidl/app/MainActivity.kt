@@ -282,8 +282,6 @@ class MainActivity : AppCompatActivity() {
                 .optString("theme", "dark")) {
             "light" -> BG_LIGHT
             "amoled" -> BG_AMOLED
-            "cutting" -> BG_CUTTING
-            "grading" -> BG_GRADING
             else -> BG_DARK
         }
     } catch (_: Throwable) {
@@ -779,8 +777,6 @@ class MainActivity : AppCompatActivity() {
         const val BG_DARK = 0xFF06080F.toInt()
         const val BG_LIGHT = 0xFFEEF1F7.toInt()
         const val BG_AMOLED = 0xFF000000.toInt()
-        const val BG_CUTTING = 0xFF151210.toInt()
-        const val BG_GRADING = 0xFF1E2024.toInt()
         private const val REQUEST_COOKIES = 4101
 
         /** Where a not-yet-delivered shared link waits out a config change. */

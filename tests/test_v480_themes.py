@@ -22,13 +22,7 @@ HTML = (ROOT / "src" / "suravidl_engine" / "web" / "index.html").read_text()
 KOTLIN = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" /
           "suravidl" / "app" / "MainActivity.kt").read_text()
 
-BG = {
-    "light": "#e7e4de",
-    "dark": "#0f1216",
-    "amoled": "#000000",
-    "cutting": "#151210",
-    "grading": "#1e2024",
-}
+BG = {"light": "#e7e4de", "dark": "#0f1216", "amoled": "#000000"}
 
 
 def _hex(c: str) -> tuple:
@@ -82,10 +76,7 @@ def test_every_scheme_defines_its_own_ring():
     # amber is the default voice: its ring lives in the base theme blocks
     root = CSS[CSS.index(":root, html[data-theme=\"dark\"]"):][:1800]
     amoled = CSS[CSS.index('html[data-theme="amoled"]'):][:900]
-    cutting = _block('html[data-theme="cutting"]')
-    grading = _block('html[data-theme="grading"]')
     assert "--ring:" in root and "--ring:" in amoled
-    assert "--ring:" in cutting and "--ring:" in grading
     for accent in ("pine", "cobalt", "oxide", "silver"):
         blocks = re.findall(rf'html\[data-accent="{accent}"\]\[[^\]]+\][^{{]*{{([^}}]+)}}', CSS)
         assert blocks, accent
@@ -96,7 +87,7 @@ def test_every_scheme_defines_its_own_ring():
 
 def test_the_new_schemes_hold_their_contrast():
     for accent in ("cobalt", "oxide", "silver"):
-        for theme in ("light", "dark", "amoled", "cutting", "grading"):
+        for theme in ("light", "dark", "amoled"):
             block = _block(f'html[data-accent="{accent}"][data-theme="{theme}"]')
             ink = _token(block, "accent-ink")
             fg = _token(block, "accent-fg")
@@ -137,28 +128,7 @@ def test_material_you_comes_from_the_bridge_or_not_at_all():
 
 
 def test_the_dynamic_accent_maps_onto_tokens():
-    for theme in ("light", "dark", "amoled", "cutting", "grading"):
+    for theme in ("light", "dark", "amoled"):
         block = _block(f'html[data-accent="dynamic"][data-theme="{theme}"]')
         assert "--dyn-accent" in block
-    assert "--bg: #151210;" in _block('html[data-accent="dynamic"][data-theme="cutting"]')
-    assert "--bg: #1e2024;" in _block('html[data-accent="dynamic"][data-theme="grading"]')
     assert 'r.setProperty(name, v)' in APP or 'put("--dyn-" + k, v)' in APP
-
-
-def test_cutting_and_grading_themes_wired_end_to_end():
-    import json
-    for theme, label in (("cutting", "Cutting Room"), ("grading", "Grading Bay")):
-        assert theme in settings.THEMES
-        assert f'data-theme="{theme}"' in HTML
-        assert f'data-i18n="{label}"' in HTML
-    m = re.search(r"const STRINGS = \{ en: \{\}, id: \{(.*?)\n\} \};", APP, re.S)
-    assert m
-    id_dict = json.loads("{" + m.group(1) + "}")
-    for label in ("Cutting Room", "Grading Bay"):
-        assert id_dict.get(label) and id_dict[label] != label
-    for theme in settings.THEMES:
-        assert f'html[data-theme="{theme}"]' in CSS
-        for accent in settings.ACCENTS:
-            if accent == "amber":
-                continue
-            assert f'html[data-accent="{accent}"][data-theme="{theme}"]' in CSS

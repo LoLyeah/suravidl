@@ -59,7 +59,7 @@ def test_every_theme_defines_the_same_core_tokens():
     """A theme that forgets a token inherits the :root value and looks wrong
     in exactly one corner of one screen."""
     core = ["--bg:", "--text:", "--muted:", "--glass-bg:", "--panel-solid:", "--accent:"]
-    for theme in ("light", "dark", "amoled", "cutting", "grading"):
+    for theme in ("light", "dark", "amoled"):
         block = _block(f'html[data-theme="{theme}"]')
         for token in core:
             assert token in block, f"{theme} is missing {token}"

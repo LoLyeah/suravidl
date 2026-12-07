@@ -14,7 +14,7 @@ DEFAULTS = {
     "max_concurrent": 2,
     "open_dir_on_complete": False,
     "auto_resume": True,   # re-queue jobs cut off by an engine restart
-    "theme": "dark",       # light | dark | amoled | cutting | grading
+    "theme": "dark",       # light | dark | amoled
     "glass": "frosted",    # frosted | liquid
     "accent": "amber",     # amber | pine — the scheme (v0.38.3)
     "language": "en",        # en | id — the UI dictionary (v0.44.0)
@@ -77,7 +77,7 @@ DEFAULTS = {
     "extractor_args": "",        # e.g. youtube:player_client=web_safari
 }
 
-THEMES = ("light", "dark", "amoled", "cutting", "grading")
+THEMES = ("light", "dark", "amoled")
 GLASS_STYLES = ("frosted", "liquid")
 ACCENTS = ("amber", "pine", "cobalt", "oxide", "silver", "dynamic")
 # the schemes: signal amber, the pine & cream voice, a grading monitor (cobalt),

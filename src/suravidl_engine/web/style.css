@@ -2,7 +2,7 @@
    suravidl — The Post House
    An ingest room: graphite ground, smoked-glass instrument plates,
    signal amber for action, scope green and tally rose for state.
-   themes: html[data-theme=light|dark|amoled|cutting|grading]
+   themes: html[data-theme=light|dark|amoled]
    glass:  html[data-glass=frosted|liquid]   (smoked | polished)
    ============================================================ */
 
@@ -136,78 +136,6 @@ html[data-theme="amoled"] {
   --ph: #8b95a1;
   --lamp: rgba(232,163,62,.08);
 }
-html[data-theme="cutting"] {
-  --bg: #151210;                /* The Cutting Room: warm tungsten charcoal */
-  --darwin-wash: rgba(21,18,16,.86);
-  --text: #efe9e0;
-  --muted: #bdb2a5;
-  --dim: #9e9386;
-  --line: rgba(245,238,228,.42);
-  --line-soft: rgba(245,238,228,.09);
-  --glass-bg: rgba(245,238,228,.06);
-  --glass-bg-strong: rgba(245,238,228,.11);
-  --input-bg: rgba(7,5,4,.52);
-  --accent: #e8a33e;
-  --accent2: #f3c169;
-  --ring: rgba(232,163,62,.72);
-  --pv-deep: #a8670f;  --pv-bright: #e8a33e;
-  --accent-soft: rgba(232,163,62,.16);
-  --accent-line: rgba(232,163,62,.60);
-  --accent-ink: #f0c98a;
-  --mark-tile: #F2E9D8;
-  --mark-arrow: #14493C;
-  --mark-deep: rgba(0,0,0,.45);
-  --accent-fg: #1a1305;
-  --accent-glow: rgba(232,163,62,.55);
-  --ok: #4dd488;   --ok-bg: rgba(77,212,136,.14);   --ok-line: rgba(77,212,136,.4);
-  --err: #ff7a82;  --err-bg: rgba(255,122,130,.13); --err-line: rgba(255,122,130,.4);
-  --warn: #ebd052; --warn-bg: rgba(235,208,82,.13);  --warn-line: rgba(235,208,82,.4);
-  --pill-idle: rgba(245,238,228,.08);
-  --shadow: 0 26px 60px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.35);
-  --inset-hi: rgba(245,238,228,.10);
-  --panel-solid: #1d1916;
-  --bar-bg: rgba(16,13,11,.84);
-  --sheen: rgba(245,238,228,.07);
-  --sel: rgba(232,163,62,.30);
-  --ph: #a09588;
-  --lamp: rgba(232,163,62,.10);
-}
-html[data-theme="grading"] {
-  --bg: #1e2024;                /* The Grading Bay: calibrated 18%-studio neutral surround */
-  --darwin-wash: rgba(30,32,36,.86);
-  --text: #ebebeb;
-  --muted: #bdbdbd;
-  --dim: #a4a4a4;
-  --line: rgba(240,240,240,.42);
-  --line-soft: rgba(240,240,240,.09);
-  --glass-bg: rgba(240,240,240,.06);
-  --glass-bg-strong: rgba(240,240,240,.10);
-  --input-bg: rgba(12,12,12,.50);
-  --accent: #e8a33e;
-  --accent2: #f3c169;
-  --ring: rgba(232,163,62,.72);
-  --pv-deep: #a8670f;  --pv-bright: #e8a33e;
-  --accent-soft: rgba(232,163,62,.16);
-  --accent-line: rgba(232,163,62,.60);
-  --accent-ink: #f0c98a;
-  --mark-tile: #F2E9D8;
-  --mark-arrow: #14493C;
-  --mark-deep: rgba(0,0,0,.45);
-  --accent-fg: #1a1305;
-  --accent-glow: rgba(232,163,62,.55);
-  --ok: #4ecf83;   --ok-bg: rgba(78,207,131,.14);   --ok-line: rgba(78,207,131,.4);
-  --err: #ff8078;  --err-bg: rgba(255,128,120,.13); --err-line: rgba(255,128,120,.4);
-  --warn: #e8a33e; --warn-bg: rgba(232,163,62,.13);  --warn-line: rgba(232,163,62,.4);
-  --pill-idle: rgba(240,240,240,.08);
-  --shadow: 0 22px 52px rgba(0,0,0,.48), 0 2px 8px rgba(0,0,0,.30);
-  --inset-hi: rgba(255,255,255,.08);
-  --panel-solid: #272728;
-  --bar-bg: rgba(24,25,28,.86);
-  --sheen: rgba(255,255,255,.05);
-  --sel: rgba(232,163,62,.30);
-  --ph: #a8a8a8;
-  --lamp: rgba(232,163,62,.07);
-}
 
 /* ---------- the pine & cream scheme (v0.38.3) ----------
    The brand's second voice, as a user option. Same mechanics, two tones:
@@ -224,9 +152,7 @@ html[data-accent="pine"][data-theme="light"] {
   --sel: rgba(20,73,60,.25);  --lamp: rgba(20,73,60,.06);
 }
 html[data-accent="pine"][data-theme="dark"],
-html[data-accent="pine"][data-theme="amoled"],
-html[data-accent="pine"][data-theme="cutting"],
-html[data-accent="pine"][data-theme="grading"] {
+html[data-accent="pine"][data-theme="amoled"] {
   --accent: #F2E9D8;  --accent2: #ffffff;
   --pv-deep: #14493C;  --pv-bright: #F2E9D8;
   --ring: rgba(242,233,216,.62);  /* a ring, not a headlight: cream at 62% */
@@ -255,9 +181,7 @@ html[data-accent="cobalt"][data-theme="light"] {
   --sel: rgba(24,88,184,.22);  --lamp: rgba(24,88,184,.07);
 }
 html[data-accent="cobalt"][data-theme="dark"],
-html[data-accent="cobalt"][data-theme="amoled"],
-html[data-accent="cobalt"][data-theme="cutting"],
-html[data-accent="cobalt"][data-theme="grading"] {
+html[data-accent="cobalt"][data-theme="amoled"] {
   --accent: #6eb0ff;  --accent2: #96c7ff;
   --accent-fg: #07192e;  --accent-ink: #9ccaff;
   --pv-deep: #1858b8;  --pv-bright: #6eb0ff;
@@ -279,9 +203,7 @@ html[data-accent="oxide"][data-theme="light"] {
   --sel: rgba(158,71,34,.22);  --lamp: rgba(158,71,34,.07);
 }
 html[data-accent="oxide"][data-theme="dark"],
-html[data-accent="oxide"][data-theme="amoled"],
-html[data-accent="oxide"][data-theme="cutting"],
-html[data-accent="oxide"][data-theme="grading"] {
+html[data-accent="oxide"][data-theme="amoled"] {
   --accent: #f09a72;  --accent2: #f7b594;
   --accent-fg: #260f05;  --accent-ink: #f6b899;
   --pv-deep: #9e4722;  --pv-bright: #f09a72;
@@ -303,9 +225,7 @@ html[data-accent="silver"][data-theme="light"] {
   --sel: rgba(44,49,56,.20);  --lamp: rgba(44,49,56,.05);
 }
 html[data-accent="silver"][data-theme="dark"],
-html[data-accent="silver"][data-theme="amoled"],
-html[data-accent="silver"][data-theme="cutting"],
-html[data-accent="silver"][data-theme="grading"] {
+html[data-accent="silver"][data-theme="amoled"] {
   --accent: #d8dee6;  --accent2: #eef2f6;
   --accent-fg: #11151a;  --accent-ink: #e2e7ee;
   --pv-deep: #2c3138;  --pv-bright: #d8dee6;
@@ -364,32 +284,6 @@ html[data-accent="dynamic"][data-theme="amoled"] {
   --accent-glow: var(--dyn-glow-dark, rgba(110,176,255,.42));
   --sel: var(--dyn-sel-dark, rgba(110,176,255,.28));
   --lamp: transparent;                 /* AMOLED has no room lamp */
-}
-html[data-accent="dynamic"][data-theme="cutting"] {
-  --bg: #151210;                       /* ground stays pinned; accent follows wallpaper */
-  --accent: var(--dyn-accent-dark, #6eb0ff);  --accent2: var(--dyn-accent2-dark, #96c7ff);
-  --accent-fg: var(--dyn-accent-fg-dark, #07192e);
-  --accent-ink: var(--dyn-accent-ink-dark, #9ccaff);
-  --pv-deep: var(--dyn-accent, #415f91);  --pv-bright: var(--dyn-accent-dark, #6eb0ff);
-  --ring: var(--dyn-accent-ink-dark, #9ccaff);
-  --accent-soft: var(--dyn-accent-soft-dark, rgba(110,176,255,.15));
-  --accent-line: var(--dyn-accent-line-dark, rgba(110,176,255,.45));
-  --accent-glow: var(--dyn-glow-dark, rgba(110,176,255,.42));
-  --sel: var(--dyn-sel-dark, rgba(110,176,255,.28));
-  --lamp: var(--dyn-lamp-dark, rgba(110,176,255,.09));
-}
-html[data-accent="dynamic"][data-theme="grading"] {
-  --bg: #1e2024;                       /* ground stays pinned; accent follows wallpaper */
-  --accent: var(--dyn-accent-dark, #6eb0ff);  --accent2: var(--dyn-accent2-dark, #96c7ff);
-  --accent-fg: var(--dyn-accent-fg-dark, #07192e);
-  --accent-ink: var(--dyn-accent-ink-dark, #9ccaff);
-  --pv-deep: var(--dyn-accent, #415f91);  --pv-bright: var(--dyn-accent-dark, #6eb0ff);
-  --ring: var(--dyn-accent-ink-dark, #9ccaff);
-  --accent-soft: var(--dyn-accent-soft-dark, rgba(110,176,255,.15));
-  --accent-line: var(--dyn-accent-line-dark, rgba(110,176,255,.45));
-  --accent-glow: var(--dyn-glow-dark, rgba(110,176,255,.42));
-  --sel: var(--dyn-sel-dark, rgba(110,176,255,.28));
-  --lamp: var(--dyn-lamp-dark, rgba(110,176,255,.09));
 }
 
 /* ---------- glass styles: smoked (matte) | polished (specular) ---------- */
@@ -1706,8 +1600,6 @@ html[data-theme="light"] .get.picked { border-color: var(--accent2); }
 .sw-light  { background: linear-gradient(135deg, #f0ede8 45%, var(--pv-deep) 46%, var(--pv-deep) 78%, #e7e4de); }
 .sw-dark   { background: linear-gradient(135deg, #14181d 45%, var(--pv-bright) 46%, var(--pv-bright) 78%, #0f1216); }
 .sw-amoled { background: linear-gradient(135deg, #000 60%, var(--pv-bright) 61%, var(--pv-bright) 90%, #000); }
-.sw-cutting { background: linear-gradient(135deg, #1d1916 45%, var(--pv-bright) 46%, var(--pv-bright) 78%, #151210); }
-.sw-grading { background: linear-gradient(135deg, #272728 45%, var(--pv-bright) 46%, var(--pv-bright) 78%, #1e2024); }
 .g-frosted { background: linear-gradient(160deg, rgba(255,255,255,.09), rgba(255,255,255,.02) 70%), #343941; }
 .g-liquid  { background: linear-gradient(150deg, rgba(255,255,255,.5), rgba(150,170,210,.16) 42%, rgba(232,163,62,.3) 96%), #3a3f47; }
 /* the scheme swatches: the two voices of the house (v0.38.3) */
