@@ -108,6 +108,13 @@ def _disk_note(target_dir: Path | str, free: int | None, needed: int,
             f"({_fmt_needed(needed)} needed)")
 
 
+def _is_expiry_error(err: BaseException) -> bool:
+    """True when the address itself went stale (a signed link outliving its
+    minutes), not when the site refused us (geo, login, removed)."""
+    raw = str(err).lower()
+    return any(k in raw for k in _EXPIRY_MARKERS)
+
+
 def _is_disk_error(err: BaseException) -> bool:
     """True for ENOSPC anywhere in the exception chain or tool error text."""
     seen: set[int] = set()
@@ -186,6 +193,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 """
 
 ACTIVE_STATUSES = ("queued", "downloading", "merging")
+
+# The ways a signed address says "too late": a CDN link that outlived its
+# minutes. Deliberately narrow — a 403 can also mean geo or login, and the
+# page route is only worth a try when the address itself is the problem.
+_EXPIRY_MARKERS = ("http error 403", "http error 410", "403: forbidden",
+                   "410: gone", "url has expired", "link has expired",
+                   "token has expired")
 
 # v0.47.6 "the clock": every postprocessor step names itself. The merge of a
 # big episode is minutes of ffmpeg copy-mux with no numbers anywhere — the
@@ -2452,6 +2466,52 @@ class JobManager:
         probe = self._probe_file(path)
         return None if probe is None else bool(probe["audio"])
 
+    def _resume_expired_through_page(self, job: dict, opts: dict,
+                                     target_dir: Path, err: BaseException
+                                     ) -> Path | None:
+        """The sniffed address died of old age — fetch the take via its page.
+
+        A signed CDN link lasts minutes, not a night. When the worker sees
+        403/410/expired and the job still remembers the page it came from
+        (v0.50.1), yt-dlp is pointed at the page instead, with the output name
+        pinned to the file the failed attempt had already begun: whatever sits
+        in the `.part` is kept and only the rest is fetched. Tried once, never
+        a loop — a page that fails too leaves the error as it was.
+        """
+        page = str(job.get("page_url") or "").strip()
+        if not page or page == job.get("url") or job.get("_page_retry"):
+            return None
+        if not _is_expiry_error(err):
+            return None
+        job["_page_retry"] = True
+        target = Path(str(job.get("filepath") or ""))
+        carried = bool(target.name) and any(
+            target.parent.glob(target.stem + ".*.part"))
+        retry = dict(opts)
+        retry["format"] = "bv*+ba/b"
+        retry.pop("download_archive", None)
+        if target.name:
+            # pin the name: yt-dlp resumes a `.part` only when the target is
+            # the same file, and a page names a take differently than the
+            # address did. `%` is literal in a path but a template in yt-dlp.
+            stem = target.with_suffix("").as_posix().replace("%", "%%")
+            retry["outtmpl"] = stem + ".%(ext)s"
+        try:
+            info = extract_info(retry, page, download=True) or {}
+            got = (info.get("requested_downloads") or [{}])[0]
+            made = Path(str(got.get("filepath") or info.get("filepath") or ""))
+            if not made.is_file():
+                return None
+            if not job.get("video_id") and info.get("id"):
+                job["video_id"] = str(info["id"])
+            self._note(job, "the link had expired — continued from the page"
+                       if carried else
+                       "the link had expired — fetched it again from the page")
+            return made
+        except Exception as e:  # noqa: BLE001 - a retry that fails leaves the error
+            log.warning("page resume failed for %s: %s", job.get("id"), e)
+            return None
+
     def _retry_with_page(self, job: dict, opts: dict, target_dir: Path,
                          _probe_out: list | None = None) -> bool:
         """Fetch the same video through its page, which carries the sound.
@@ -3059,6 +3119,23 @@ class JobManager:
                     job, target_dir, needed=DISK_FLOOR_BYTES,
                     free=_disk_free(target_dir), enospc=True,
                 )
+            elif (made := self._resume_expired_through_page(
+                    job, opts, target_dir, e)) is not None:
+                # the bytes already fetched were not wasted: the page handed
+                # back a fresh address for the same take (v0.50.1)
+                with self._lock:
+                    job["filepath"] = str(made)
+                    job["files"] = [str(made)]
+                try:
+                    # the job's own rename/tag/split still applies
+                    self._apply_finish_meta(job)
+                except Exception as meta_err:  # noqa: BLE001
+                    log.warning("finish-meta failed for %s: %s",
+                                job.get("id"), meta_err)
+                with self._lock:
+                    self._publish_terminal(
+                        job, status="completed",
+                        completed_at=datetime.now(timezone.utc).isoformat())
             else:
                 self._publish_terminal(
                     job, status="error", error=explain_download_error(str(e)))
