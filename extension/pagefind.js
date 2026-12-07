@@ -183,4 +183,53 @@
   try {
     addEventListener("load", () => { sweep(); scan(); });
   } catch (_) {}
+
+  // Collect anchors only when the popup opens and asks — never on every page load.
+  function collectPageLinks() {
+    const out = [];
+    const seenLinks = new Set();
+    try {
+      const self = String((typeof location !== "undefined" && location && location.href) || "");
+      const selfNoHash = self.split("#")[0];
+      const base = (typeof document !== "undefined" && document && document.baseURI) || self;
+      const anchors = (typeof document !== "undefined" && document &&
+        typeof document.querySelectorAll === "function")
+        ? document.querySelectorAll("a[href]") : [];
+      for (const el of anchors) {
+        if (out.length >= 40) break;
+        try {
+          if (!el) continue;
+          let raw = typeof el.getAttribute === "function" ? el.getAttribute("href") : el.href;
+          if (typeof raw !== "string") raw = typeof el.href === "string" ? el.href : "";
+          raw = raw.trim();
+          if (!raw) continue;
+          let u;
+          try { u = new URL(raw, base).href; } catch (_) { continue; }
+          if (!/^https?:/i.test(u)) continue;
+          if (self && (u === self || (selfNoHash && u.split("#")[0] === selfNoHash))) continue;
+          if (seenLinks.has(u)) continue;
+          seenLinks.add(u);
+          let text = "";
+          try { text = String(el.textContent || el.innerText || "").replace(/\s+/g, " ").trim(); } catch (_) {}
+          out.push({ url: u, text });
+        } catch (_) { /* hostile anchor: skip without breaking the rest */ }
+      }
+    } catch (_) { /* hostile page: return what we have */ }
+    return out;
+  }
+
+  try {
+    if (api && api.runtime && api.runtime.onMessage &&
+        typeof api.runtime.onMessage.addListener === "function") {
+      api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+        if (!msg || msg.type !== "pageLinks") return false;
+        try {
+          sendResponse({ links: collectPageLinks() });
+        } catch (_) {
+          try { sendResponse({ links: [] }); } catch (__) {}
+        }
+        return false;
+      });
+    }
+  } catch (_) {}
 })();

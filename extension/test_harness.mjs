@@ -154,6 +154,12 @@ globalThis.fetch = async (url, opts = {}) => {
     return { ok: true, status: 200,
              json: async () => ({ jobs: list.map((_, i) => ({ id: "B" + i })), skipped: [] }) };
   }
+  if (url.endsWith("/match")) {
+    const urls = (JSON.parse(opts.body || "{}").urls) || [];
+    return { ok: true, status: 200, json: async () => ({
+      matches: urls.map((u) => ({ url: u, extractor: null })),
+    }) };
+  }
   return { ok: false, status: 404, text: async () => "nope" };
 };
 
@@ -670,6 +676,12 @@ ok(batched && batched.ok && batched.queued === 2,
         }
         return undefined;                                  // measured: no promise
       },
+      sendMessage(_tabId, msg, cb) {
+        const ans = (msg && msg.type === "pageLinks")
+          ? { links: ff.pageLinks || [] } : {};
+        if (typeof cb === "function") Promise.resolve().then(() => cb(ans));
+        return undefined;
+      },
     },
     runtime: {
       onMessage: { addListener: (fn) => (ff.onMessage = fn) },
@@ -688,7 +700,12 @@ ok(batched && batched.ok && batched.queued === 2,
       get: (defaults) => Promise.resolve(readStore(defaults)),
       set: (obj) => { Object.assign(ff.store, clone(obj)); return Promise.resolve(); },
     } },
-    tabs: { query: () => Promise.resolve([{ id: 7, url: ff.tabUrl || "https://example.com/" }]) },
+    tabs: {
+      query: () => Promise.resolve([{ id: 7, url: ff.tabUrl || "https://example.com/" }]),
+      sendMessage: (_tabId, msg) => Promise.resolve(
+        (msg && msg.type === "pageLinks") ? { links: ff.pageLinks || [] } : {}
+      ),
+    },
     runtime: { sendMessage: sendToBg, openOptionsPage() {},
                getManifest: () => ({ version: "0.5.33" }) },
     menus: {
@@ -755,6 +772,24 @@ ok(batched && batched.ok && batched.queued === 2,
         return { ok: true, status: 200, json: async () => ({ id: "J7" }) };
       }
       return { ok: false, status: ff.jobsStatus, text: async () => '{"detail":"unauthorized"}' };
+    }
+    if (url.endsWith("/match")) {
+      if (ff.matchHook) return ff.matchHook(url, opts);
+      if (ff.matchFail) {
+        if (ff.matchFail === "throw") throw new Error("connect ECONNREFUSED " + url);
+        return { ok: false, status: Number(ff.matchFail) || 500, text: async () => "err" };
+      }
+      const urls = (JSON.parse(opts.body || "{}").urls) || [];
+      const map = ff.matchMap || {
+        "https://www.facebook.com/reel/1234567890": "facebook:reel",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ": "youtube",
+      };
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          matches: urls.map((u) => ({ url: u, extractor: (u in map) ? map[u] : null })),
+        }),
+      };
     }
     return { ok: false, status: 404, text: async () => "nope" };
   };
@@ -966,15 +1001,16 @@ ok(batched && batched.ok && batched.queued === 2,
                  "cardhint", "onevideo", "onethumb", "onemeta", "send",
                  "empty", "down", "retry", "rescan", "quick", "status",
                  "optsLink", "ver", "allbtn", "recent", "recentList",
-                 "pagedoor", "pagedl", "emptyHead", "emptySub", "token", "tokenOpts",
+                 "pagedoor", "pagedl", "pagelinks", "pagelinksChecking", "pagelinksList",
+                 "emptyHead", "emptySub", "token", "tokenOpts",
                  "oldext", "oldextSay"];
     const mkNodes = () => {
       const nodes = {};
       for (const id of ids) nodes[id] = el();
       // mirrors popup.html: these start hidden and the script unhides them
       for (const id of ["found", "empty", "down", "pickgroup", "site", "favicon", "recent",
-                        "cards", "cardhint", "onevideo", "pagedoor", "token",
-                        "oldext"]) {
+                        "cards", "cardhint", "onevideo", "pagedoor", "pagelinks",
+                        "pagelinksChecking", "token", "oldext"]) {
         nodes[id].hidden = true;
       }
       return nodes;
@@ -1618,6 +1654,122 @@ ok(batched && batched.ok && batched.queued === 2,
 
     nodes.optsLink.onclick({ preventDefault() {} });
     ok(optsOpened, "firefox: the options link opens the options page");
+
+    // — v0.51: /match drives the page door and the "Links on this page" panel —
+    // 5. a tab URL outside PAGE_HOSTS opens the door when /match accepts it
+    ff.store.tabManifests = {};
+    ff.store.tabMedia = {};
+    ff.pageLinks = [];
+    ff.tabUrl = "https://peertube.example.org/w/abc123";
+    ff.matchMap = { "https://peertube.example.org/w/abc123": "PeerTube" };
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load for /match door (" + e + ")"); }
+    await settle();
+    await settle();
+    ok(nodes.pagedoor.hidden === false,
+       "match: a tab URL /match accepts shows the page door even outside PAGE_HOSTS");
+
+    // 6. when /match fails, the old host+path heuristic keeps the door working
+    ff.matchFail = "throw";
+    ff.tabUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load on /match failure (" + e + ")"); }
+    await settle();
+    await settle();
+    ok(nodes.pagedoor.hidden === false,
+       "match: fallback heuristic still shows the door for a YouTube watch URL when /match fails");
+    ff.matchFail = "";
+
+    // 7. Links on this page: sends <= 25 URLs in one /match call, renders only
+    //    matches with trimmed <=80-char label + host + Send button, and Send posts /jobs
+    ff.tabUrl = "https://blog.example.com/roundup";
+    const longTitle = "   " + "A".repeat(100) + "   ";
+    const extraLinks = Array.from({ length: 30 }, (_, i) => ({
+      url: "https://example.org/post/" + i,
+      text: "Post " + i,
+    }));
+    ff.pageLinks = [
+      { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", text: longTitle },
+      { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", text: "Duplicate YT" },
+      { url: "https://blog.example.com/roundup", text: "Self link" },
+      { url: "mailto:hi@example.com", text: "Mail" },
+      { url: "https://vimeo.com/7654321", text: "  Cool Vimeo   Clip  " },
+      ...extraLinks,
+    ];
+    ff.matchMap = {
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ": "youtube",
+      "https://vimeo.com/7654321": "vimeo",
+    };
+    ff.fetchCalls.length = 0;
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load with pageLinks (" + e + ")"); }
+    await settle();
+    await settle();
+    const linkMatchCalls = ff.fetchCalls
+      .filter((c) => c.url.endsWith("/match"))
+      .map((c) => JSON.parse(c.opts.body || "{}").urls || [])
+      .filter((urls) => urls.length > 1 || (urls.length === 1 && urls[0] !== ff.tabUrl));
+    ok(linkMatchCalls.length === 1,
+       "match: links panel sends exactly one /match request");
+    ok(linkMatchCalls[0] && linkMatchCalls[0].length === 25,
+       "match: links panel caps the /match request at 25 URLs");
+    ok(nodes.pagelinks.hidden === false && nodes.pagelinksChecking.hidden === true,
+       "match: links panel shows matches and hides the checking message");
+    const linkRows = nodes.pagelinksList.children;
+    ok(linkRows.length === 2,
+       "match: links panel renders only the matched anchors");
+    ok(linkRows[0].children[0].children[0].textContent === "A".repeat(80),
+       "match: anchor label is trimmed and capped at 80 chars");
+    ok(linkRows[0].children[0].children[1].textContent === "youtube.com",
+       "match: host sits underneath the label");
+    ok(linkRows[1].children[0].children[0].textContent === "Cool Vimeo Clip" &&
+       linkRows[1].children[0].children[1].textContent === "vimeo.com",
+       "match: whitespace is collapsed in the second matched anchor");
+    ff.fetchCalls.length = 0;
+    await linkRows[1].children[1].onclick();
+    const linkJobCall = ff.fetchCalls.filter((c) => c.url.endsWith("/jobs")).pop();
+    const linkJobBody = linkJobCall && JSON.parse(linkJobCall.opts.body);
+    ok(linkJobBody && linkJobBody.url === "https://vimeo.com/7654321",
+       "match: clicking Send posts a job with that link's URL");
+    ok(/✓ Sent/.test(nodes.status.textContent),
+       "match: Send updates the popup status");
+
+    // 8. In-flight shows "Checking links…", and no matches hides the panel
+    let releaseLinksMatch;
+    ff.matchMap = {};
+    ff.pageLinks = [{ url: "https://example.org/nothing", text: "Plain link" }];
+    ff.matchHook = (_url, opts) => {
+      const urls = (JSON.parse(opts.body || "{}").urls) || [];
+      if (urls.length === 1 && urls[0] === ff.tabUrl) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: async () => ({ matches: [{ url: urls[0], extractor: null }] }),
+        });
+      }
+      return new Promise((resolve) => { releaseLinksMatch = resolve; });
+    };
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load with no-match links (" + e + ")"); }
+    await settle();
+    ok(nodes.pagelinks.hidden === false && nodes.pagelinksChecking.hidden === false &&
+       nodes.pagelinksChecking.textContent === "Checking links…",
+       "match: while /match is in flight, Checking links… is shown");
+    releaseLinksMatch({
+      ok: true, status: 200,
+      json: async () => ({ matches: [{ url: "https://example.org/nothing", extractor: null }] }),
+    });
+    await settle();
+    await settle();
+    ok(nodes.pagelinks.hidden === true && nodes.pagelinksChecking.hidden === true,
+       "match: when nothing matches, the links panel stays hidden");
+    ff.matchHook = null;
+    ff.pageLinks = [];
+    ff.matchMap = null;
+    ff.tabUrl = "https://example.com/";
   }
 
   globalThis.chrome = saved.chrome;
@@ -1693,6 +1845,48 @@ ok(batched && batched.ok && batched.queued === 2,
   await settle();
   ok(r2.sent.some((m) => m.url === "https://cdn/late-player"),
      "page side: the observer catches a player added later");
+
+  // — v0.51: pageLinks synchronous listener in pagefind.js —
+  let pageMsgListener = null;
+  const anchorEls = [
+    { tagName: "A", getAttribute: () => "/watch?v=rel1", textContent: "  Relative Video  " },
+    { tagName: "A", getAttribute: () => "https://youtu.be/abc", textContent: "First YT" },
+    { tagName: "A", getAttribute: () => "https://youtu.be/abc", textContent: "Dup YT" },
+    { tagName: "A", getAttribute: () => "https://site/watch", textContent: "Current page" },
+    { tagName: "A", getAttribute: () => "#comments", textContent: "Fragment" },
+    { tagName: "A", getAttribute: () => "mailto:hi@site.com", textContent: "Mail" },
+    { tagName: "A", getAttribute: () => { throw new Error("hostile"); }, textContent: "Boom" },
+    ...Array.from({ length: 45 }, (_, i) => ({
+      tagName: "A", getAttribute: () => "https://other.example/" + i, textContent: "L" + i,
+    })),
+  ];
+  const linkDoc = {
+    querySelectorAll: (sel) => (sel === "a[href]" ? anchorEls : []),
+    documentElement: { node: true },
+    baseURI: "https://site/watch",
+  };
+  const linkApi = {
+    runtime: {
+      sendMessage: () => {},
+      onMessage: { addListener: (fn) => { pageMsgListener = fn; } },
+    },
+    storage: { local: { get: () => Promise.resolve({ patterns: [] }) } },
+  };
+  new Function("chrome", "browser", "document", "location", "performance",
+    "MutationObserver", "URL", "setTimeout", "addEventListener", pageSrc)(
+    linkApi, undefined, linkDoc, { href: "https://site/watch" },
+    { getEntriesByType: () => [] }, class { observe() {} }, URL,
+    (fn) => realSetTimeout(fn, 0), () => {});
+  let linkReply = null;
+  const keptOpen = pageMsgListener({ type: "pageLinks" }, {}, (r) => { linkReply = r; });
+  ok(keptOpen === false, "page side: pageLinks answers synchronously (returns false)");
+  ok(linkReply && Array.isArray(linkReply.links) && linkReply.links.length === 40,
+     "page side: pageLinks caps results at 40 unique http(s) links");
+  ok(linkReply.links[0].url === "https://site/watch?v=rel1" &&
+     linkReply.links[0].text === "Relative Video",
+     "page side: pageLinks resolves relative URLs and trims text");
+  ok(!linkReply.links.some((l) => l.url === "https://site/watch" || l.url.startsWith("mailto:")),
+     "page side: pageLinks skips the current page URL and non-http schemes");
 }
 
 // — v0.5.12: the chooser's boxes are drawn as checkboxes (squares with a

@@ -159,6 +159,12 @@ function clusterKey(m) {
 // extension offers that door on the sites it knows (v0.5.30).
 const PAGE_HOSTS = /^(?:www\.|m\.|mobile\.)?(facebook\.com|fb\.watch|x\.com|twitter\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|vimeo\.com)$/i;
 const PAGE_PATH = /(?:^|\/)(reel|reels|videos?|watch|status|stories|posts?|p|tv)(?:\/|$)|\/status\/\d+/i;
+const MATCH_TIMEOUT_MS = 1500;
+const PAGE_LINKS_MAX = 40;
+const MATCH_BATCH_MAX = 25;
+const MATCH_URL_MAX = 2048;
+let ENGINE_BASE = "";
+const _doorCache = new Map();
 
 // "0.5.9" < "0.5.24", which string comparison gets wrong.
 function versionLess(a, b) {
@@ -170,28 +176,73 @@ function versionLess(a, b) {
   return false;
 }
 
-function pageDoor(tab) {
+async function engineBase() {
+  if (ENGINE_BASE) return ENGINE_BASE;
   try {
-    const u = new URL((tab && tab.url) || "");
-    if (!PAGE_HOSTS.test(u.hostname)) return "";
-    return PAGE_PATH.test(u.pathname) ? u.href : "";
+    const stored = await api.storage.local.get({ discoveredUrl: "", engineUrl: "" });
+    return String(stored.discoveredUrl || stored.engineUrl || "").replace(/\/$/, "");
   } catch (_) {
     return "";
   }
 }
 
-function togglePageDoor() {
-  const href = pageDoor(TAB);
+async function matchUrls(urls, timeoutMs = MATCH_TIMEOUT_MS) {
+  if (!Array.isArray(urls) || !urls.length) return [];
+  if (typeof fetch !== "function") return null;
+  const base = await engineBase();
+  if (!base) return null;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(base + "/match", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (!res || !res.ok) return null;
+    const body = await res.json();
+    return Array.isArray(body && body.matches) ? body.matches : null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function pageDoorHeuristic(u) {
+  if (!u || !PAGE_HOSTS.test(u.hostname)) return "";
+  return PAGE_PATH.test(u.pathname) ? u.href : "";
+}
+
+async function pageDoor(tab) {
+  let u;
+  try { u = new URL((tab && tab.url) || ""); } catch (_) { return ""; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+  if (_doorCache.has(u.href)) return _doorCache.get(u.href);
+  let out = "";
+  const matches = u.href.length <= MATCH_URL_MAX ? await matchUrls([u.href]) : null;
+  if (matches !== null) {
+    const hit = matches[0];
+    out = hit && hit.extractor ? u.href : "";
+  } else {
+    out = pageDoorHeuristic(u);
+  }
+  _doorCache.set(u.href, out);
+  return out;
+}
+
+async function togglePageDoor() {
+  const href = await pageDoor(TAB);
   const box = $("pagedoor"), btn = $("pagedl");
   if (!box || !btn) return;
   box.hidden = !href;
   if (href && !btn.onclick) btn.onclick = sendPage;
 }
 
-async function sendPage() {
-  const href = pageDoor(TAB);
-  const btn = $("pagedl");
-  if (SENT || !href || !btn) return;
+async function sendPageUrl(href, btn, { lockAll = true } = {}) {
+  if ((lockAll && SENT) || !href || !btn || btn.disabled) return;
   btn.classList.add("busy");
   btn.disabled = true;
   status(t("Sending to suravidl…"), "");
@@ -205,7 +256,8 @@ async function sendPage() {
     res = { ok: false, error: String(e) };
   }
   if (res && res.ok) {
-    SENT = true;
+    if (lockAll) SENT = true;
+    btn.classList.remove("busy");
     status(t("✓ Sent — suravidl is fetching the page itself."), "ok");
     return;
   }
@@ -213,6 +265,102 @@ async function sendPage() {
   btn.disabled = false;
   status(t("suravidl did not take it: {why}",
            { why: (res && res.error) || "?" }), "bad");
+}
+
+async function sendPage() {
+  const href = await pageDoor(TAB);
+  await sendPageUrl(href, $("pagedl"), { lockAll: true });
+}
+
+function hidePageLinks() {
+  const panel = $("pagelinks"), checking = $("pagelinksChecking"), list = $("pagelinksList");
+  if (checking) checking.hidden = true;
+  if (list) list.textContent = "";
+  if (panel) panel.hidden = true;
+}
+
+async function loadPageLinks(tab) {
+  const panel = $("pagelinks"), checking = $("pagelinksChecking"), list = $("pagelinksList");
+  if (!panel || !checking || !list) return;
+  if (!tab || tab.id == null || !api.tabs || typeof api.tabs.sendMessage !== "function") {
+    hidePageLinks();
+    return;
+  }
+  if (tab.url && !/^https?:/i.test(tab.url)) {
+    hidePageLinks();
+    return;
+  }
+  let reply = null;
+  try {
+    reply = await api.tabs.sendMessage(tab.id, { type: "pageLinks" });
+  } catch (_) {
+    reply = null;
+  }
+  const rawLinks = (reply && Array.isArray(reply.links)) ? reply.links : [];
+  const selfNoHash = String((tab && tab.url) || "").split("#")[0];
+  const seenUrls = new Set();
+  const unique = [];
+  for (const item of rawLinks) {
+    if (unique.length >= PAGE_LINKS_MAX) break;
+    const raw = item && typeof item.url === "string" ? item.url : "";
+    let u;
+    try { u = new URL(raw); } catch (_) { continue; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+    if (selfNoHash && u.href.split("#")[0] === selfNoHash) continue;
+    if (u.href.length > MATCH_URL_MAX || seenUrls.has(u.href)) continue;
+    seenUrls.add(u.href);
+    const text = String((item && item.text) || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    unique.push({ url: u.href, text });
+  }
+  const batch = unique.slice(0, MATCH_BATCH_MAX);
+  if (!batch.length) {
+    hidePageLinks();
+    return;
+  }
+  panel.hidden = false;
+  checking.textContent = t("Checking links…");
+  checking.hidden = false;
+  list.textContent = "";
+
+  const matches = await matchUrls(batch.map((l) => l.url));
+  checking.hidden = true;
+  if (!matches) {
+    hidePageLinks();
+    return;
+  }
+  const byUrl = new Map(batch.map((l) => [l.url, l]));
+  const matched = [];
+  for (const m of matches) {
+    if (!m || !m.extractor) continue;
+    const item = byUrl.get(m.url);
+    if (item) matched.push(item);
+  }
+  if (!matched.length) {
+    hidePageLinks();
+    return;
+  }
+  for (const item of matched) {
+    const row = document.createElement("div");
+    row.className = "linkrow";
+    const meta = document.createElement("div");
+    meta.className = "linkmeta";
+    const host = jobHost(item.url);
+    const title = document.createElement("span");
+    title.className = "linktitle";
+    title.textContent = item.text || host || item.url.slice(0, 80);
+    const sub = document.createElement("span");
+    sub.className = "linkhost";
+    sub.textContent = host;
+    meta.append(title, sub);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ghost linksend";
+    btn.textContent = t("Send");
+    btn.onclick = () => sendPageUrl(item.url, btn, { lockAll: false });
+    row.append(meta, btn);
+    list.append(row);
+  }
+  panel.hidden = false;
 }
 
 // A poster belongs to the page's one video, not to every find, and it must
@@ -519,7 +667,7 @@ async function send(url, mode, audio) {
   // The page URL only names THIS video when the page holds one: on a feed it
   // names the feed, and a retry through it would fetch a stranger. The engine
   // uses it only when the download lands silent.
-  const pageUrl = clusters(visibleItems()).length === 1 ? pageDoor(TAB) : "";
+  const pageUrl = clusters(visibleItems()).length === 1 ? (await pageDoor(TAB)) : "";
   const quick = mode === "quick";
   const picks = quick ? checkedUrls() : [];
   const single = !quick || picks.length <= 1;
@@ -1081,6 +1229,7 @@ $("rescan").onclick = () => location.reload();
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
+    hidePageLinks();
     return;
   }
   // The other direction: the extension is newer than the app it is talking
@@ -1090,6 +1239,7 @@ $("rescan").onclick = () => location.reload();
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
+    hidePageLinks();
     const say = $("oldextSay");
     if (say) {
       say.textContent = t("This extension is newer than the app (v{v}). Update the app from its own window.",
@@ -1105,6 +1255,7 @@ $("rescan").onclick = () => location.reload();
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
+    hidePageLinks();
     const say = $("oldextSay");
     if (say) {
       say.textContent = t("This copy is v{v}; the app needs v{min} or newer.",
@@ -1119,10 +1270,12 @@ $("rescan").onclick = () => location.reload();
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
+    hidePageLinks();
     const open = $("tokenOpts");
     if (open) open.onclick = () => api.runtime.openOptionsPage();
     return;
   }
+  ENGINE_BASE = String(state.url || "").replace(/\/$/, "");
   const [recRes, mediaRes] = await Promise.all([
     api.runtime.sendMessage({ type: "recentJobs" }).catch(() => null),
     api.runtime.sendMessage({ type: "getMedia", tabId: tab.id }),
@@ -1140,6 +1293,9 @@ $("rescan").onclick = () => location.reload();
       api.runtime.sendMessage({ type: "shape", items: ITEMS, tabId: (TAB || {}).id }),
     ]);
   } catch (_) { /* engine not answering: show everything */ }
-  togglePageDoor();
   render();
+  await Promise.all([
+    togglePageDoor(),
+    loadPageLinks(tab),
+  ]);
 })();

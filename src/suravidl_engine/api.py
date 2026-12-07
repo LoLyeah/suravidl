@@ -615,6 +615,46 @@ def create_app(download_dir, auth_token: str | None = None,
                 "min_extension": MIN_EXTENSION, "features": FEATURES,
                 "disk": manager.disk_status()}
 
+    MATCH_MAX = 25
+    MATCH_URL_MAX = 2048
+
+    @app.post("/match")
+    def match_urls(body: dict | None = None):
+        """Return the yt-dlp extractor name for each URL (offline, no auth)."""
+        if not isinstance(body, dict) or not isinstance(body.get("urls"), list):
+            raise HTTPException(
+                status_code=400,
+                detail="send a JSON object with a 'urls' list")
+        urls = body["urls"]
+        if len(urls) > MATCH_MAX:
+            raise HTTPException(
+                status_code=400,
+                detail=f"too many URLs ({len(urls)}); send at most {MATCH_MAX}")
+        for idx, u in enumerate(urls):
+            if not isinstance(u, str):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"URL at index {idx} is not a string")
+            if len(u) > MATCH_URL_MAX:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"URL at index {idx} exceeds {MATCH_URL_MAX} characters")
+            try:
+                scheme = urlsplit(u).scheme.lower()
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"URL at index {idx} is not a valid http or https URL") from None
+            if scheme not in ("http", "https"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"URL at index {idx} must use an http or https scheme")
+        from .match import match as match_url
+
+        return {
+            "matches": [{"url": u, "extractor": match_url(u)} for u in urls],
+        }
+
     # -- the handshake (unreleased) --------------------------------------
     def _ext_version(request: Request) -> str:
         return (request.headers.get("x-suravidl-extension") or "").strip()
