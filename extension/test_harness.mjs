@@ -1768,6 +1768,47 @@ ok(batched && batched.ok && batched.queued === 2,
        "match: when nothing matches, the links panel stays hidden");
     ff.matchHook = null;
     ff.pageLinks = [];
+
+    // 9. an unsupported site with nothing playable keeps the door shut: a
+    //    match is evidence, and its absence with no media is evidence too
+    ff.matchMap = {};
+    ff.tabUrl = "https://blog.example.com/post";
+    ff.store.tabMedia = {};
+    ff.store.tabMse = {};
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load with no door (" + e + ")"); }
+    await settle();
+    await settle();
+    ok(nodes.pagedoor.hidden === true,
+       "match: no extractor and nothing playing leaves no door");
+
+    // 10. an unsupported site whose player is fed by JavaScript: there is no
+    //     URL to sniff, and yt-dlp's generic extractor (with the app's
+    //     cookies) is the honest route — no match is not "cannot download"
+    ff.store.tabMse = { 7: Date.now() };
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load with an MSE door (" + e + ")"); }
+    await settle();
+    await settle();
+    ok(nodes.pagedoor.hidden === false,
+       "match: a JavaScript-fed player on an unsupported site still offers the page door");
+
+    // 11. the same for a sniffed stream on an unsupported site
+    ff.store.tabMse = {};
+    ff.store.tabMedia = { 7: [
+      { url: "https://cdn.example/v.mp4", foundAt: Date.now(),
+        via: "network", mime: "video/mp4", bytes: 1024 },
+    ] };
+    nodes = installDom(mkNodes());
+    try { new Function(popupFull)(); }
+    catch (e) { failures.push("match: popup must load with a sniffed door (" + e + ")"); }
+    await settle();
+    await settle();
+    ok(nodes.pagedoor.hidden === false,
+       "match: a sniffed stream on an unsupported site keeps the page door");
+    ff.store.tabMedia = {};
     ff.matchMap = null;
     ff.tabUrl = "https://example.com/";
   }

@@ -216,6 +216,16 @@ function pageDoorHeuristic(u) {
   return PAGE_PATH.test(u.pathname) ? u.href : "";
 }
 
+/** The page is playing something we have no name for: a player fed by
+ *  JavaScript (no URL on the wire) or media we did sniff. Either way the
+ *  engine may still fetch the page itself — yt-dlp's generic extractor
+ *  exists for exactly the sites nobody wrote an extractor for, and with
+ *  cookies it is also the route through a login wall. A match only proves
+ *  an extractor CLAIMS the URL; no match is not proof of anything. */
+function pagePlaysSomething() {
+  return MSE || (Array.isArray(ITEMS) && ITEMS.length > 0);
+}
+
 async function pageDoor(tab) {
   let u;
   try { u = new URL((tab && tab.url) || ""); } catch (_) { return ""; }
@@ -225,9 +235,9 @@ async function pageDoor(tab) {
   const matches = u.href.length <= MATCH_URL_MAX ? await matchUrls([u.href]) : null;
   if (matches !== null) {
     const hit = matches[0];
-    out = hit && hit.extractor ? u.href : "";
+    out = (hit && hit.extractor) ? u.href : (pagePlaysSomething() ? u.href : "");
   } else {
-    out = pageDoorHeuristic(u);
+    out = pageDoorHeuristic(u) || (pagePlaysSomething() ? u.href : "");
   }
   _doorCache.set(u.href, out);
   return out;
