@@ -21,10 +21,10 @@ CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text()
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 
 
-def test_the_notes_still_carry_this_release():
+def test_the_notes_have_moved_past_this_release():
+    # v0.50.0 retired this entry; the behaviour it introduced is pinned below
     assert len(ENTRIES) == 10
-    assert any(e["version"] == "0.49.7" and e["title"].lower() == "the index"
-               for e in ENTRIES)
+    assert all(e["version"] != "0.49.7" for e in ENTRIES)
 
 
 def test_the_heading_keeps_its_own_line():

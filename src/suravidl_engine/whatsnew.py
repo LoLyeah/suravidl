@@ -15,6 +15,17 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.50.0",
+        "title": "The encore",
+        "items": [
+            "A download whose link expires — or one you paused overnight — now finishes. The app goes back to the page it came from, fetches the take again, and continues the file from where it stopped instead of starting at zero.",
+            "It only continues when the file on the page is provably the same one. If the page now serves a different version, the app fetches it whole and says so, rather than stitching two files into one broken one.",
+            "The page a sniffed link came from now rides with the job, through restarts and pauses, so a retry still knows where to go. Sharing from the phone's in-app browser carries that page too.",
+            "The extension's button now appears on any page that is actually playing something, even when no site-specific extractor claims it — the app fetches the page itself.",
+            "Finished downloads no longer keep the page address they came from.",
+        ],
+    },
+    {
         "version": "0.49.16",
         "title": "The room",
         "items": [
@@ -94,17 +105,6 @@ ENTRIES = [
             "The Reddit /s/ sentence can appear now: the probe asked the error explainer without the link, so that arm could never match.",
         ],
     },
-    {
-        "version": "0.49.7",
-        "title": "The index",
-        "items": [
-            "The yt-dlp options browser reads as one table: a header per category instead of the category under every flag, a full-width search, flags with their argument in a quieter voice, and a + on the row you mean.",
-            "The list no longer runs past the card: the description stops inside it, and the very long ones are cut at a word with an ellipsis — the whole text stays in the tooltip.",
-            "Deprecated switches yt-dlp hides from its own help are gone from the list instead of showing “SUPPRESSHELP” as their description.",
-        ],
-    },
-
-
 ]
 
 
