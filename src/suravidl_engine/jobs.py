@@ -1398,6 +1398,9 @@ class JobManager:
                 live_job["paused_reason"] = None
                 live_job["error"] = None
                 live_job.pop("_disk_needed", None)
+                # a resume in place is a new attempt: the one page try the
+                # previous attempt spent must not bar this one
+                live_job.pop("_page_retry", None)
                 if (live_job.get("note") or "").startswith("waiting for space"):
                     live_job["note"] = None
                 live_job["progress"]["speed"] = None
@@ -2575,6 +2578,11 @@ class JobManager:
             log.warning("page rescue failed for %s: %s", job.get("id"), e)
             self._note(job, "the page could not be fetched either")
             return None
+        # the page served the take whole (picture and sound muxed): the
+        # separate audio address is dead with the same expiry, and fetching it
+        # again would either fail and stamp "downloaded without sound" on a
+        # file that has sound, or join a second track onto it
+        job["audio_url"] = None
         # "continued" only if the bytes were really reused: yt-dlp renames the
         # `.part` away when it finishes a download that continued one, so its
         # disappearance is the proof — a mere `.part` on disk was not

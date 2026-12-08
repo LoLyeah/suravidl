@@ -412,3 +412,34 @@ def test_engine_bookkeeping_never_reaches_the_api(tmp_path):
     seen = jobs_mod.redact_job(live)
     assert "_page_retry" not in seen and "_page_carried" not in seen
     assert "page_url" in seen
+
+
+def test_the_page_take_drops_the_dead_audio_pair(tmp_path, monkeypatch):
+    """The page delivered picture and sound muxed; fetching the paired audio
+    address again would fail (same expiry) and stamp 'without sound' on a file
+    that has sound."""
+    mgr = _mgr(tmp_path)
+    made = tmp_path / "dl" / "take.mp4"
+    made.write_bytes(b"x")
+    monkeypatch.setattr(jobs_mod, "extract_info",
+                        lambda opts, url, **kw: (
+                            {"requested_downloads": [{"filepath": str(made)}]}
+                            if url == PAGE else
+                            (_ for _ in ()).throw(RuntimeError("HTTP Error 403"))))
+    job = mgr.create(MEDIA, page_url=PAGE)
+    live = mgr._jobs[job["id"]]
+    live["audio_url"] = "https://cdn.example/audio.m4a"
+    mgr._execute(live, None, None)
+    assert mgr.get(job["id"])["status"] == "completed"
+    assert mgr._jobs[job["id"]].get("audio_url") is None
+
+
+def test_a_disk_pause_resume_may_try_the_page_again(tmp_path):
+    mgr = _mgr(tmp_path)
+    job = mgr.create(MEDIA, page_url=PAGE)
+    live = mgr._jobs[job["id"]]
+    live["status"] = "paused"
+    live["paused_reason"] = "disk"
+    live["_page_retry"] = True
+    mgr.resume(job["id"])
+    assert "_page_retry" not in mgr._jobs[job["id"]]
