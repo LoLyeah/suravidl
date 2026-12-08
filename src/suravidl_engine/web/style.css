@@ -469,6 +469,9 @@ header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: .2px; 
 }
 @media (hover: hover) { .tab:hover { color: var(--text); background: var(--glass-bg); } }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--glass-bg); }
+/* the tap highlight is off on Android, so the press needs its own tint: a
+   switch that moves the whole screen has to look like something the finger did */
+.tab:active { background: var(--glass-bg-strong); }
 .tab .tab-ico { color: var(--dim); }
 .tab.active .tab-ico { color: var(--accent-ink); }
 .badge {
@@ -537,6 +540,13 @@ header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: .2px; 
   animation: contentIn var(--t-fast) var(--e-out) none;
 }
 @keyframes contentIn { from { opacity: 0; } }
+
+/* The queue used to arrive as a cut: one frame on Download (bright), the next
+   on a dark list, which reads as a blink. A short slide gives the switch a
+   direction without touching opacity — an ancestor of glass cards at opacity
+   < 1 re-creates the backdrop root (v0.47.26), and the rows would flash flat. */
+.tab-in #jobs { animation: jobsIn 120ms var(--e-out) both; }
+@keyframes jobsIn { from { transform: translateY(6px); } }
 
 /* ---------- layout: bins rail + the deck ---------- */
 main { display: block; padding: 18px 20px 110px; }

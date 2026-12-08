@@ -239,3 +239,18 @@ def test_the_landed_busy_pulse_is_visible():
 def test_the_scope_strip_keeps_its_frost_on_sub_tab_arrival():
     block = CSS[CSS.index(".tab-in > "):CSS.index(".spanel-in .card")]
     assert ":not(.scopes)" in block
+
+
+def test_the_queue_arrives_with_a_slide_not_a_cut():
+    """A tab switch used to cut to the queue: the fix is motion, not opacity."""
+    block = CSS[CSS.index(".tab-in #jobs"):]
+    rule = block[:block.index("}")]
+    assert "animation: jobsIn 120ms var(--e-out)" in rule
+    assert "opacity" not in rule, "an ancestor of glass cards must not fade"
+    key = CSS[CSS.index("@keyframes jobsIn"):]
+    key = key[:key.index("}")]
+    assert "transform: translateY(6px)" in key
+
+
+def test_a_tab_press_has_its_own_feedback():
+    assert ".tab:active { background: var(--glass-bg-strong); }" in CSS
