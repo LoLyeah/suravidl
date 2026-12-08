@@ -17,7 +17,7 @@ from collections import deque
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 log = logging.getLogger("suravidl.jobs")
 
@@ -324,6 +324,7 @@ def _pp_note(job: dict, d: dict) -> bool:
 STALL_LIMIT = 8 * 60.0     # seconds with no progress/postprocessor event
 STALL_POLL = 30.0          # watchdog cadence
 STALE_TICK_WAIT = 10.0     # "silent for this long" in the delete fast-path
+RUNNING_EXIT_WAIT = 15.0   # wait for an unwinding worker before resume/retry
 
 
 def _stop_requested(job: dict) -> bool:
@@ -425,6 +426,7 @@ def redact_job(job: dict) -> dict:
     # engine bookkeeping, not a fact about the job
     out.pop("_page_retry", None)
     out.pop("_page_carried", None)
+    out.pop("_rescued_url", None)
     if out.get("headers"):
         out["headers"] = _redacted_headers(out["headers"])
     # the UI needs to know a row is a set of chapter files: its filepath is
@@ -432,6 +434,20 @@ def redact_job(job: dict) -> dict:
     # hide chapters 2..N behind a single Play button (v0.47.29 audit)
     out["split"] = bool((job.get("overrides") or {}).get("split_chapters"))
     return out
+
+
+def _scrub_url(raw: str | None) -> str | None:
+    """Strip fragment (#...) and userinfo (user:pass@) without rejecting."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return cleaned
+    netloc = (parts.netloc.rsplit("@", 1)[-1]
+              if "@" in parts.netloc else parts.netloc)
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, "")) or None
 
 
 def _safe_headers(h: dict | None) -> dict | None:
@@ -960,7 +976,7 @@ class JobManager:
                     " downloaded_bytes=?, total_bytes=?, speed=?, eta=?,"
                     " completed_at=?, files=?, partials=?, download_dir=?,"
                     " replaced_by=?, live=?, video_id=?, follow_id=?, note=?,"
-                    " paused_reason=?, duplicate_of=?"
+                    " paused_reason=?, duplicate_of=?, page_url=?"
                     " WHERE id=?",
                     (
                         job["status"], job.get("title"), job.get("filepath"),
@@ -970,7 +986,7 @@ class JobManager:
                         dl_dir, job.get("replaced_by"), live_int,
                         job.get("video_id"), job.get("follow_id"),
                         job.get("note"), job.get("paused_reason"),
-                        job.get("duplicate_of"), jid,
+                        job.get("duplicate_of"), job.get("page_url"), jid,
                     ),
                 )
                 if cur.rowcount:
@@ -1075,14 +1091,14 @@ class JobManager:
         # through. It rides the row (v0.50.1) because a restart, a pause, or a
         # crash used to drop it — the successor then had no way back to the
         # page and its .part bytes died behind an expired CDN URL.
-        page_url = (page_url or "").strip() or None
+        page_url = _scrub_url(page_url)
         if page_url:
             if len(page_url) > URL_MAX:
                 raise ValueError("that page URL is too long")
             why = blocked_reason(page_url)
             if why:
                 raise ValueError(why)
-        audio_url = (audio_url or "").strip() or None
+        audio_url = _scrub_url(audio_url)
         if audio_url:
             if len(audio_url) > URL_MAX:
                 raise ValueError("that audio URL is too long")
@@ -1314,6 +1330,8 @@ class JobManager:
                 "downloaded_bytes": 0, "total_bytes": None,
                 "speed": None, "eta": None,
             }
+            job["page_url"] = None
+            job.pop("_rescued_url", None)
             self._publish_terminal(
                 job, status="completed",
                 completed_at=datetime.now(timezone.utc).isoformat())
@@ -1401,21 +1419,25 @@ class JobManager:
         self._save(job)
         return self.get(job_id)
 
+    def _wait_not_running(self, job_id: str, action: str) -> None:
+        """Wait briefly for an unwinding worker to leave _running before requeuing."""
+        deadline = time.monotonic() + RUNNING_EXIT_WAIT
+        while True:
+            with self._lock:
+                live = job_id in self._running
+            if not live:
+                return
+            if time.monotonic() > deadline:
+                raise ValueError(f"cancel this download before {action} it")
+            time.sleep(min(0.2, RUNNING_EXIT_WAIT))
+
     def resume(self, job_id: str) -> dict:
         """Continue a paused job: in place for disk pauses, successor otherwise."""
         # v0.46.10 audit A/F2: a pause marks the row but the worker unwinds
         # for a while (yt-dlp stops at its next hook); a resume fired in
         # that window used to queue a SECOND writer on the same .part.
         # delete_job already waits this way — resume now does too.
-        deadline = time.monotonic() + 15
-        while True:
-            with self._lock:
-                live = job_id in self._running
-            if not live:
-                break
-            if time.monotonic() > deadline:
-                raise ValueError("cancel this download before resuming it")
-            time.sleep(0.2)
+        self._wait_not_running(job_id, "resuming")
         src = self.get(job_id)
         if src["status"] != "paused":
             raise ValueError(f"cannot resume job in status '{src['status']}'")
@@ -1458,6 +1480,7 @@ class JobManager:
         answered 403 for one format often works with another, and re-running
         the exact same failing request just loops (v0.22.0 review #11).
         """
+        self._wait_not_running(job_id, "retrying")
         src = self.get(job_id)
         if src["status"] not in ("error", "interrupted", "cancelled", "paused"):
             raise ValueError(f"cannot retry job in status '{src['status']}'")
@@ -2670,6 +2693,7 @@ class JobManager:
         # disappearance is the proof — a mere `.part` on disk was not
         job["_page_carried"] = bool(
             pinned and partial_path is not None and not partial_path.exists())
+        job["_rescued_url"] = page
         return {} if info is None else info
 
     def _retry_with_page(self, job: dict, opts: dict, target_dir: Path,
@@ -3164,7 +3188,7 @@ class JobManager:
                     escaped = self._escape_namesake(
                         opts, str(req.get("filepath")
                                   or info.get("filepath") or ""), info, job,
-                        run_url=run_url)
+                        run_url=job.get("_rescued_url") or run_url)
                     if escaped:
                         info = escaped
                         req = (info.get("requested_downloads") or [{}])[0]
@@ -3254,6 +3278,8 @@ class JobManager:
                     # a finished job with a caveat says so on its card
                     job["note"] = "; ".join(
                         ([job["note"]] if job.get("note") else []) + extra)
+                job["page_url"] = None
+                job.pop("_rescued_url", None)
                 self._publish_terminal(
                     job, status="completed",
                     completed_at=datetime.now(timezone.utc).isoformat())
@@ -3301,6 +3327,7 @@ class JobManager:
                     except Exception:  # noqa: BLE001 - a probe must never fail a job
                         pass
         finally:
+            job.pop("_rescued_url", None)
             if hls is not None:
                 hls.stop()
             self._save(job)

@@ -153,6 +153,8 @@ class BatchJobRequest(BaseModel):
     # one tab, one key: the sniffer's decode key applies to every link
     # in the batch (v0.47.0)
     xor_key: str | None = None
+    # the page all links in the batch came from (tab URL)
+    page_url: str | None = None
 
 
 class ArchiveForgetRequest(BaseModel):
@@ -1278,7 +1280,8 @@ def create_app(download_dir, auth_token: str | None = None,
                                preset=body.preset,
                                playlist_items=body.playlist_items,
                                raw_args=body.raw_args, overrides=body.overrides,
-                               xor_key=body.xor_key),
+                               xor_key=body.xor_key,
+                               page_url=body.page_url),
                     mgr))
             except (ValueError, HTTPException) as e:
                 detail = e.detail if isinstance(e, HTTPException) else str(e)
