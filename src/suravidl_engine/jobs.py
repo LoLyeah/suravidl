@@ -2488,7 +2488,11 @@ class JobManager:
         carried = bool(target.name) and any(
             target.parent.glob(target.stem + ".*.part"))
         retry = dict(opts)
-        retry["format"] = "bv*+ba/b"
+        if job.get("fmt"):
+            # a raw format id names a stream on the old address, not on the
+            # page: ask the page for its own best instead of failing on a
+            # selector it never had
+            retry["format"] = "bv*+ba/b"
         retry.pop("download_archive", None)
         if target.name:
             # pin the name: yt-dlp resumes a `.part` only when the target is

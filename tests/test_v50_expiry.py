@@ -82,8 +82,33 @@ def test_the_page_is_asked_and_the_name_is_pinned(tmp_path, monkeypatch):
     assert got == made
     assert seen["url"] == PAGE
     assert seen["outtmpl"] == str(tmp_path / "dl" / "the take.%(ext)s")
-    assert seen["format"] == "bv*+ba/b"
     assert job["video_id"] == "vid9"
+
+
+def test_the_users_own_format_survives_the_rescue(tmp_path, monkeypatch):
+    """An audio-only pick must not come back as video+audio: the page speaks
+    the same selectors, so the only selector to distrust is a raw CDN id."""
+    mgr = _mgr(tmp_path)
+    made = tmp_path / "dl" / "take.m4a"
+    made.write_bytes(b"x")
+    seen = {}
+
+    def fake(opts, url, **kw):
+        seen["format"] = opts.get("format")
+        return {"requested_downloads": [{"filepath": str(made)}]}
+
+    monkeypatch.setattr(jobs_mod, "extract_info", fake)
+
+    audio_only = _job(fmt=None)
+    mgr._resume_expired_through_page(
+        audio_only, {"format": "bestaudio/best"}, tmp_path,
+        RuntimeError("HTTP Error 403"))
+    assert seen["format"] == "bestaudio/best"
+
+    raw = _job(fmt="137+140", id="j3")
+    mgr._resume_expired_through_page(raw, {"format": "137+140"}, tmp_path,
+                                     RuntimeError("HTTP Error 410"))
+    assert seen["format"] == "bv*+ba/b"
 
 
 def test_a_carried_partial_says_continued_and_a_fresh_one_says_fetched(tmp_path, monkeypatch):
