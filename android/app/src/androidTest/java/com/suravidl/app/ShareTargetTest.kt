@@ -130,7 +130,11 @@ class ShareTargetTest {
         val started = System.currentTimeMillis()
         assertNull(MainActivity.firstUrlIn(blob))
         val took = System.currentTimeMillis() - started
-        assertTrue("a 900 KB share took ${took} ms, not milliseconds", took < 2000)
+        // the bug this pins ran for MINUTES (quadratic backtracking); the bound
+        // only has to separate "instant" from "quadratic". 2 s proved too tight
+        // on a loaded 16 KB-page emulator — 2019 ms on 2026-12-08 — so 4 s keeps
+        // the guard and stops the flake.
+        assertTrue("a 900 KB share took ${took} ms, not milliseconds", took < 4000)
     }
 
     @Test(timeout = 30_000)
