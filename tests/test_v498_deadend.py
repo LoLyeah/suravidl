@@ -18,10 +18,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 
 
-def test_the_notes_still_carry_this_release():
+def test_the_notes_have_moved_past_this_release():
+    # v0.50.1 retired this entry; the behaviour it introduced is pinned below
     assert len(ENTRIES) == 10
-    assert any(e["version"] == "0.49.8" and e["title"].lower() == "the dead end"
-               for e in ENTRIES)
+    assert all(e["version"] != "0.49.8" for e in ENTRIES)
 
 
 def test_every_browser_only_verdict_is_listed():

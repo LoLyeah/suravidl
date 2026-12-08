@@ -15,6 +15,18 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.50.1",
+        "title": "The hush",
+        "items": [
+            "The queue no longer does layout work while it downloads: the progress bar and a row's details animate on the graphics chip, so a phone with several downloads stays responsive.",
+            "Filtering or sorting a long queue is instant and no longer makes rows blink. Only what you can see animates, at most eight rows at a time.",
+            "Switching theme with hundreds of jobs on screen no longer sweeps a fade across every row — and with reduced motion on, nothing moves at all.",
+            "Reduced motion now also stops the busy pulse and the progress shimmer, which used to freeze into a thin stripe across the bar.",
+            "The player: closing and reopening no longer leaves a blank frame, and the old audio stops the moment you close it.",
+            "The extension's buttons show they are working on every button, not just some of them.",
+        ],
+    },
+    {
         "version": "0.50.0",
         "title": "The encore",
         "items": [
@@ -95,14 +107,6 @@ ENTRIES = [
             "Download now and START wait for a probe of that exact link: a URL says nothing about whether it can be downloaded, and a live button on an unreadable one only makes a job that fails.",
             "A probe that finally reads a link lifts an earlier refusal — re-probing the same URL used to leave the buttons dead.",
             "A failure only the browser can solve no longer offers Retry, which would fail the same way; on the phone it offers the browser instead.",
-        ],
-    },
-    {
-        "version": "0.49.8",
-        "title": "The dead end",
-        "items": [
-            "The gate reads the verdict now, not one spelling of it: whenever the probe sends you to the browser, Download now and START are off for that link.",
-            "The Reddit /s/ sentence can appear now: the probe asked the error explainer without the link, so that arm could never match.",
         ],
     },
 ]
