@@ -83,7 +83,7 @@ class HandoffTest {
             assertTrue("the handoff is not carrying a referer: $headers",
                        headers["Referer"].orEmpty().contains("/guarded.html"))
 
-            val jobId = Handoff.download(engine, token, found.url, headers)
+            val jobId = Handoff.download(engine, token, found.url, headers, pageUrl = pageUrl)
             assertNotNull("the engine refused the handoff", jobId)
 
             // 4. it downloads — which could only happen with those headers

@@ -69,3 +69,72 @@ def test_without_a_page_the_column_stays_null(tmp_path):
         raw = con.execute("SELECT page_url FROM jobs WHERE id = ?",
                           (job["id"],)).fetchone()[0]
     assert raw is None
+
+
+def test_jobs_inherits_tab_url_from_handoff(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    import suravidl_engine.api as api_mod
+
+    calls = []
+
+    class Manager:
+        def __init__(self, *a, **k):
+            self.download_dir = tmp_path
+
+        def create(self, url, **kw):
+            calls.append(kw)
+            return {"id": "j9", "url": url, "status": "queued", "title": "t",
+                    "filepath": None, "page_url": kw.get("page_url")}
+
+        def list(self):
+            return []
+
+        def get(self, jid):
+            return None
+
+        def cancel(self, jid):
+            return None
+
+    monkeypatch.setattr(api_mod, "JobManager", Manager)
+    app = api_mod.create_app(download_dir=tmp_path / "dl", auth_token="t",
+                             handoff_probe_fn=lambda u, h, k=None: {"formats": []})
+    auth = {"Authorization": "Bearer t"}
+    with TestClient(app) as c:
+        hid = c.post("/handoff", headers=auth, json={
+            "url": "https://cdn.example/x.mp4",
+            "tab_url": PAGE,
+        }).json()["id"]
+        bad_hid = c.post("/handoff", headers=auth, json={
+            "url": "https://cdn.example/y.mp4",
+            "tab_url": "chrome://extensions",
+        }).json()["id"]
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            items = {it["id"]: it for it in c.get("/handoff", headers=auth).json()["items"]}
+            if items[hid]["status"] != "probing" and items[bad_hid]["status"] != "probing":
+                break
+            time.sleep(0.02)
+
+        r1 = c.post("/jobs", headers=auth, json={
+            "url": "https://cdn.example/x.mp4", "handoff_id": hid})
+        assert r1.status_code == 200
+        assert r1.json()["page_url"] == PAGE
+
+        # Explicit page_url wins over the handoff's tab_url.
+        explicit = "https://example.invalid/watch/explicit"
+        r2 = c.post("/jobs", headers=auth, json={
+            "url": "https://cdn.example/x.mp4", "handoff_id": hid,
+            "page_url": explicit})
+        assert r2.status_code == 200
+        assert r2.json()["page_url"] == explicit
+
+        # Non-http(s) tab_url is never promoted to page_url.
+        r3 = c.post("/jobs", headers=auth, json={
+            "url": "https://cdn.example/y.mp4", "handoff_id": bad_hid})
+        assert r3.status_code == 200
+        assert r3.json()["page_url"] is None
+
+    assert calls[0]["page_url"] == PAGE
+    assert calls[1]["page_url"] == explicit
+    assert calls[2]["page_url"] is None

@@ -48,19 +48,23 @@ object Handoff {
     ): JSONObject? = post(base, token, "/classify",
                           JSONObject().put("url", url).put("headers", JSONObject(headers)))
 
-    /** The /jobs body both doors share; the decode key rides when captured
-     *  (v0.47.1 "the pocket" — scrambled playlists). */
+    /** The /jobs body both doors share; the decode key and page URL ride when
+     *  captured (v0.47.1 "the pocket", v0.50.1 page route). */
     private fun jobBody(
-        url: String, headers: Map<String, String>, xorKey: String
+        url: String, headers: Map<String, String>, xorKey: String,
+        pageUrl: String = ""
     ): JSONObject =
         JSONObject().put("url", url).put("headers", JSONObject(headers))
-            .apply { if (xorKey.isNotEmpty()) put("xor_key", xorKey) }
+            .apply {
+                if (xorKey.isNotEmpty()) put("xor_key", xorKey)
+                if (pageUrl.isNotEmpty()) put("page_url", pageUrl)
+            }
 
     /** Queue the download. Returns the job id the engine assigned, or null. */
     fun download(
         base: String, token: String, url: String, headers: Map<String, String>,
-        xorKey: String = ""
-    ): String? = post(base, token, "/jobs", jobBody(url, headers, xorKey))
+        xorKey: String = "", pageUrl: String = ""
+    ): String? = post(base, token, "/jobs", jobBody(url, headers, xorKey, pageUrl))
         ?.optString("id")?.ifEmpty { null }
 
     /**
@@ -91,11 +95,12 @@ object Handoff {
      */
     fun downloadWhenReady(
         base: String, token: String, url: String, headers: Map<String, String>,
-        xorKey: String = "", attempts: Int = 24, delayMs: Long = 1500
+        xorKey: String = "", attempts: Int = 24, delayMs: Long = 1500,
+        pageUrl: String = ""
     ): String? {
         repeat(attempts) { i ->
             val (resp, retryable) = postOutcome(
-                base, token, "/jobs", jobBody(url, headers, xorKey))
+                base, token, "/jobs", jobBody(url, headers, xorKey, pageUrl))
             if (resp != null) return resp.optString("id").ifEmpty { null }
             if (!retryable) return null
             if (i < attempts - 1) {

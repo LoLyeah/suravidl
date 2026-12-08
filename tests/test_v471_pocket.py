@@ -22,7 +22,8 @@ def test_the_phone_sniffer_lifts_the_key():
     assert "window.__pk" in script and "B.pk" in script
     activity = (KT / "BrowserActivity.kt").read_text()
     assert "fun pk(" in activity and "sniffPk" in activity
-    assert ("downloadWhenReady(engineOrigin(), token, c.url, headers, sniffPk)"
+    # the handoff call gained pageUrl since (v0.50.1), so pin the prefix not ')'
+    assert ("downloadWhenReady(engineOrigin(), token, c.url, headers, sniffPk"
             in activity)
     handoff = (KT / "Handoff.kt").read_text()
     assert 'put("xor_key"' in handoff

@@ -1200,6 +1200,7 @@ def create_app(download_dir, auth_token: str | None = None,
             preset = d_intent
         headers = body.headers
         xor_key = body.xor_key
+        page_url = body.page_url
         if body.handoff_id:
             # a browser handoff's captured headers (cookies included) ride on
             # the job without ever passing through the UI (v0.39.0) — and so
@@ -1209,6 +1210,7 @@ def create_app(download_dir, auth_token: str | None = None,
                 headers = {**held, **(headers or {})}
             if not xor_key:
                 xor_key = handoffs.xor_key_for(body.handoff_id)
+            page_url = page_url or handoffs.tab_url_for(body.handoff_id)
         job = mgr.create(body.url, fmt=body.fmt,
                          extra_headers=headers,
                          xor_key=xor_key,
@@ -1218,7 +1220,7 @@ def create_app(download_dir, auth_token: str | None = None,
                          overrides=overrides,
                          live=body.live,
                          audio_url=body.audio_url,
-                         page_url=body.page_url)
+                         page_url=page_url)
         remember_site_quality(body.url, body.fmt)
         return redact_job(job)
 

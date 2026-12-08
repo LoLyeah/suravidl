@@ -826,7 +826,7 @@ class BrowserActivity : AppCompatActivity() {
         worker.execute {
             // patient: the engine may still be booting when the first
             // tap lands moments after the sniff (see downloadWhenReady)
-            val id = Handoff.downloadWhenReady(engineOrigin(), token, c.url, headers, sniffPk)
+            val id = Handoff.downloadWhenReady(engineOrigin(), token, c.url, headers, sniffPk, pageUrl = currentPage)
             ui.post {
                 if (id == null) {
                     toast("the engine refused it — is it still running?")

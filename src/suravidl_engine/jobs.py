@@ -17,6 +17,7 @@ from collections import deque
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 log = logging.getLogger("suravidl.jobs")
 
@@ -66,6 +67,10 @@ class _AlreadyInLibrary(Exception):
         self.tmp_target = tmp_target
 
 
+class _Cancelled(Exception):
+    """Raised mid-run from a hook when stop/pause was requested."""
+
+
 def _disk_free(path: Path | str) -> int | None:
     """Free bytes for `path`, walking up only if `path` does not exist yet."""
     p = Path(str(path))
@@ -108,11 +113,38 @@ def _disk_note(target_dir: Path | str, free: int | None, needed: int,
             f"({_fmt_needed(needed)} needed)")
 
 
+# A refusal a page cannot fix: the take is gone or not for this country, so
+# asking the page again only spends mobile data and risks its fallback player.
+_NOT_EXPIRY = ("not available in your country", "geo-restricted",
+               "geo restricted", "blocked in your country",
+               "removed by the uploader", "has been removed", "was deleted",
+               "video unavailable", "this video is private")
+
+
 def _is_expiry_error(err: BaseException) -> bool:
     """True when the address itself went stale (a signed link outliving its
-    minutes), not when the site refused us (geo, login, removed)."""
-    raw = str(err).lower()
-    return any(k in raw for k in _EXPIRY_MARKERS)
+    minutes), not when the site refused us (geo, login, removed).
+
+    Walks the chain like `_is_disk_error`: yt-dlp wraps the HTTP error in a
+    DownloadError, and ffmpeg reports the same refusal in its own words.
+    """
+    seen: set[int] = set()
+    stack: list[BaseException] = [err]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        raw = str(cur).lower()
+        if any(k in raw for k in _NOT_EXPIRY):
+            return False
+        if any(k in raw for k in _EXPIRY_MARKERS):
+            return True
+        for nxt in (getattr(cur, "__cause__", None),
+                    getattr(cur, "__context__", None)):
+            if isinstance(nxt, BaseException):
+                stack.append(nxt)
+    return False
 
 
 def _is_disk_error(err: BaseException) -> bool:
@@ -197,8 +229,11 @@ ACTIVE_STATUSES = ("queued", "downloading", "merging")
 # The ways a signed address says "too late": a CDN link that outlived its
 # minutes. Deliberately narrow — a 403 can also mean geo or login, and the
 # page route is only worth a try when the address itself is the problem.
-_EXPIRY_MARKERS = ("http error 403", "http error 410", "403: forbidden",
-                   "410: gone", "url has expired", "link has expired",
+_EXPIRY_MARKERS = ("http error 401", "http error 403", "http error 410",
+                   "403: forbidden", "410: gone", "401: unauthorized",
+                   "server returned 401", "server returned 403",
+                   "server returned 410", "request has expired",
+                   "signature expired", "url has expired", "link has expired",
                    "token has expired")
 
 # v0.47.6 "the clock": every postprocessor step names itself. The merge of a
@@ -347,6 +382,9 @@ def _redacted_headers(h: dict | None) -> dict | None:
 def redact_job(job: dict) -> dict:
     """Copy of a job safe to send to clients / store: cookie values removed."""
     out = dict(job)
+    # engine bookkeeping, not a fact about the job
+    out.pop("_page_retry", None)
+    out.pop("_page_carried", None)
     if out.get("headers"):
         out["headers"] = _redacted_headers(out["headers"])
     # the UI needs to know a row is a set of chapter files: its filepath is
@@ -2466,17 +2504,17 @@ class JobManager:
         probe = self._probe_file(path)
         return None if probe is None else bool(probe["audio"])
 
-    def _resume_expired_through_page(self, job: dict, opts: dict,
-                                     target_dir: Path, err: BaseException
-                                     ) -> Path | None:
-        """The sniffed address died of old age — fetch the take via its page.
+    def _extract_expired_through_page(self, job: dict, opts: dict,
+                                      err: BaseException) -> dict | None:
+        """The sniffed address died of old age — extract the take via its page.
 
         A signed CDN link lasts minutes, not a night. When the worker sees
         403/410/expired and the job still remembers the page it came from
-        (v0.50.1), yt-dlp is pointed at the page instead, with the output name
-        pinned to the file the failed attempt had already begun: whatever sits
-        in the `.part` is kept and only the rest is fetched. Tried once, never
-        a loop — a page that fails too leaves the error as it was.
+        (v0.50.1), yt-dlp is pointed at the page instead, returning the info
+        dict so the normal `_execute` pipeline finishes the job. Single-file
+        selectors pin the output name to the file the failed attempt had
+        already begun so yt-dlp keeps any `.part` bytes; split selectors keep
+        the caller's template for a clean download. Tried once, never a loop.
         """
         page = str(job.get("page_url") or "").strip()
         if not page or page == job.get("url") or job.get("_page_retry"):
@@ -2484,9 +2522,21 @@ class JobManager:
         if not _is_expiry_error(err):
             return None
         job["_page_retry"] = True
-        target = Path(str(job.get("filepath") or ""))
-        carried = bool(target.name) and any(
-            target.parent.glob(target.stem + ".*.part"))
+
+        raw_target = job.get("filepath") or next(
+            (p for p in reversed(job.get("partials") or []) if p), None)
+        target = Path(str(raw_target)) if raw_target else None
+        partial_path = None
+        if target is not None and target.name:
+            prefix = target.stem + "."
+            try:
+                partial_path = next(
+                    (p for p in target.parent.iterdir()
+                     if p.name.startswith(prefix) and p.name.endswith(".part")),
+                    None)
+            except OSError:
+                partial_path = None
+
         retry = dict(opts)
         if job.get("fmt"):
             # a raw format id names a stream on the old address, not on the
@@ -2494,27 +2544,43 @@ class JobManager:
             # selector it never had
             retry["format"] = "bv*+ba/b"
         retry.pop("download_archive", None)
-        if target.name:
+        page_host = (urlparse(page).hostname or "").lower()
+        job_host = (urlparse(str(job.get("url") or "")).hostname or "").lower()
+        if retry.get("http_headers") and page_host != job_host:
+            cleaned = {
+                k: v for k, v in retry["http_headers"].items()
+                if str(k).lower() not in ("cookie", "origin", "referer")
+            }
+            if cleaned:
+                retry["http_headers"] = cleaned
+            else:
+                retry.pop("http_headers", None)
+
+        selector = str(retry.get("format") or "")
+        pinned = bool(target is not None and target.name and "+" not in selector)
+        if pinned:
             # pin the name: yt-dlp resumes a `.part` only when the target is
             # the same file, and a page names a take differently than the
             # address did. `%` is literal in a path but a template in yt-dlp.
             stem = target.with_suffix("").as_posix().replace("%", "%%")
             retry["outtmpl"] = stem + ".%(ext)s"
+
         try:
-            info = extract_info(retry, page, download=True) or {}
-            got = (info.get("requested_downloads") or [{}])[0]
-            made = Path(str(got.get("filepath") or info.get("filepath") or ""))
-            if not made.is_file():
-                return None
-            if not job.get("video_id") and info.get("id"):
-                job["video_id"] = str(info["id"])
-            self._note(job, "the link had expired — continued from the page"
-                       if carried else
-                       "the link had expired — fetched it again from the page")
-            return made
+            info = extract_info(retry, page, download=True)
+        except (_Cancelled, _AlreadyInLibrary, _DiskFull):
+            raise
         except Exception as e:  # noqa: BLE001 - a retry that fails leaves the error
-            log.warning("page resume failed for %s: %s", job.get("id"), e)
+            if _is_disk_error(e):
+                raise
+            log.warning("page rescue failed for %s: %s", job.get("id"), e)
+            self._note(job, "the page could not be fetched either")
             return None
+        # "continued" only if the bytes were really reused: yt-dlp renames the
+        # `.part` away when it finishes a download that continued one, so its
+        # disappearance is the proof — a mere `.part` on disk was not
+        job["_page_carried"] = bool(
+            pinned and partial_path is not None and not partial_path.exists())
+        return {} if info is None else info
 
     def _retry_with_page(self, job: dict, opts: dict, target_dir: Path,
                          _probe_out: list | None = None) -> bool:
@@ -2655,9 +2721,6 @@ class JobManager:
                 job["status"] = "downloading"
             self._last_tick[job["id"]] = time.monotonic()
         self._save(job)
-
-        class _Cancelled(Exception):
-            pass
 
         last_save = time.monotonic()
         last_partials_len = len(job.get("partials") or [])
@@ -2904,6 +2967,8 @@ class JobManager:
                     opts.update(cookie_opts)
                 try:
                     info = extract_info(opts, run_url, download=True, retry_refresh=True) or {}
+                except (_Cancelled, _AlreadyInLibrary, _DiskFull):
+                    raise
                 except Exception as e:  # noqa: BLE001 — classified below
                     if _is_chain_error(e) and trust.repair_chain(run_url):
                         # an incomplete chain is the site's omission, not a
@@ -2923,6 +2988,11 @@ class JobManager:
                         _drop_subtitles(opts)
                         info = extract_info(opts, run_url, download=True,
                                             retry_refresh=True) or {}
+                    elif (rescued := self._extract_expired_through_page(job, opts, e)) is not None:
+                        info = rescued
+                        self._note(job, "the link had expired — continued from the page"
+                                   if job.pop("_page_carried", False)
+                                   else "the link had expired — fetched it again from the page")
                     else:
                         raise
             if subs_skipped:
@@ -3123,23 +3193,6 @@ class JobManager:
                     job, target_dir, needed=DISK_FLOOR_BYTES,
                     free=_disk_free(target_dir), enospc=True,
                 )
-            elif (made := self._resume_expired_through_page(
-                    job, opts, target_dir, e)) is not None:
-                # the bytes already fetched were not wasted: the page handed
-                # back a fresh address for the same take (v0.50.1)
-                with self._lock:
-                    job["filepath"] = str(made)
-                    job["files"] = [str(made)]
-                try:
-                    # the job's own rename/tag/split still applies
-                    self._apply_finish_meta(job)
-                except Exception as meta_err:  # noqa: BLE001
-                    log.warning("finish-meta failed for %s: %s",
-                                job.get("id"), meta_err)
-                with self._lock:
-                    self._publish_terminal(
-                        job, status="completed",
-                        completed_at=datetime.now(timezone.utc).isoformat())
             else:
                 self._publish_terminal(
                     job, status="error", error=explain_download_error(str(e)))

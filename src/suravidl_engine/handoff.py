@@ -73,6 +73,15 @@ class HandoffStore:
             it = self._items.get(hid)
             return dict(it["headers"]) if it else None
 
+    def tab_url_for(self, hid: str) -> str | None:
+        """The page URL where the handoff was sniffed, if it is http(s)."""
+        with self._lock:
+            it = self._items.get(hid)
+            tab = str(it.get("tab_url") or "").strip() if it else ""
+        if tab.lower().startswith(("http://", "https://")):
+            return tab
+        return None
+
     def xor_key_for(self, hid: str) -> str | None:
         """The handoff's captured decode key, for the job that follows it."""
         with self._lock:
