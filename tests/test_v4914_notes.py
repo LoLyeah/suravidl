@@ -185,3 +185,44 @@ def test_the_changelog_may_grow_never_shrink(tmp_path):
     assert out.returncode == 3
     assert "refusing to shrink" in out.stderr
     assert keep.read_text().endswith(seeded)
+
+
+def _noisy_repo(tmp_path) -> Path:
+    """A release with a feature that was taken out again, and a bump commit."""
+    repo = tmp_path / "noisy"
+    repo.mkdir()
+
+    def run(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True,
+                       capture_output=True)
+
+    run("init", "-q")
+    run("config", "user.email", "t@example.com")
+    run("config", "user.name", "t")
+    (repo / "f").write_text("1")
+    run("add", "f")
+    run("commit", "-q", "-m", "feat: one")
+    run("tag", "v0.1.0")
+    (repo / "f").write_text("2")
+    run("commit", "-qam", "feat: a theme nobody wanted")
+    run("revert", "--no-edit", "HEAD")
+    (repo / "f").write_text("3")
+    run("commit", "-qam", "fix: two")
+    run("commit", "-q", "--allow-empty", "-m", 'release: 0.1.1 "the test"')
+    run("tag", "v0.1.1")
+    (repo / "scripts").mkdir()
+    shutil.copy(SCRIPT, repo / "scripts" / "release_notes.py")
+    return repo
+
+
+def test_a_revert_hides_both_halves_and_the_bump_is_not_a_change(tmp_path):
+    """v0.50.0 shipped a theme, removed it, and the page still advertised it."""
+    repo = _noisy_repo(tmp_path)
+    out = subprocess.run([sys.executable, "scripts/release_notes.py",
+                          "--tag", "v0.1.1"], cwd=repo,
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    body = out.stdout
+    assert "a theme nobody wanted" not in body
+    assert 'release: 0.1.1' not in body
+    assert "fix: two" in body

@@ -171,7 +171,17 @@ def commits_between(tag: str) -> list[tuple[str, str]]:
         # like a bug
         if subject.lower().startswith(("docs: changelog for", "docs(changelog):")):
             continue
+        # the version bump is the release, not a change the release carries
+        if re.match(r"^release:\s*\d", subject):
+            continue
         commits.append((sha, subject))
+    # a revert and the commit it reverts cancel each other: v0.50.0 shipped
+    # a theme, took it out again, and the page advertised the theme
+    reverted = {m.group(1) for _, s in commits
+                if (m := re.match(r'^Revert "(.+)"$', s))}
+    if reverted:
+        commits = [(sha, s) for sha, s in commits
+                   if s not in reverted and not re.match(r'^Revert "', s)]
     return commits
 
 
