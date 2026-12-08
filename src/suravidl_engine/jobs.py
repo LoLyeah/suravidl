@@ -176,6 +176,46 @@ from .classify import blocked_reason
 from .extract import extract_info
 from .obfuscated import maybe_materialize
 
+
+def _tail_matches(part: Path, url: str, opts: dict) -> bool:
+    """True when the remote stream returns 206 with the partial's last bytes.
+
+    Proves a `.part` on disk belongs to the stream the page now offers before
+    pinning `outtmpl` to resume it. Never logs `url` (may carry a signature).
+    """
+    try:
+        p = Path(part)
+        size = p.stat().st_size
+        n = min(256, size)
+        if n < 64:
+            return False
+        start = size - n
+        with p.open("rb") as fh:
+            fh.seek(start)
+            tail = fh.read(n)
+        if len(tail) != n:
+            return False
+        # yt-dlp's own request type: cookies, headers and impersonation come
+        # from the opts, and `urllib.request.Request` is deprecated here
+        from yt_dlp.networking.common import Request
+
+        req = Request(url, headers={"Range": f"bytes={start}-{size - 1}"})
+        ydl = yt_dlp.YoutubeDL(dict(opts or {}))
+        with ydl:
+            resp = ydl.urlopen(req)
+            try:
+                status = getattr(resp, "status", None) or resp.getcode()
+                if status != 206:
+                    return False
+                body = resp.read(n)
+            finally:
+                close = getattr(resp, "close", None)
+                if close is not None:
+                    close()
+        return len(body) == n and body == tail
+    except Exception:  # noqa: BLE001 - any probe failure leaves the pin off
+        return False
+
 # How many worker threads serve the queue. It equals the settings ceiling for
 # `max_concurrent` (1..4, settings.py), so a raised capacity always has a
 # worker to use; waiting jobs sit in a deque, not on a thread each (v0.40.0:
@@ -2507,6 +2547,34 @@ class JobManager:
         probe = self._probe_file(path)
         return None if probe is None else bool(probe["audio"])
 
+    def _should_pin_partial(self, target: Path, partial_path: Path,
+                            probe: dict | None, probe_opts: dict) -> bool:
+        """True when a phase-1 info dict is a compatible single-file stream
+        whose tail bytes match the partial on disk."""
+        if not isinstance(probe, dict):
+            return False
+        if probe.get("_type") == "playlist" or probe.get("entries") is not None:
+            return False
+        if probe.get("requested_formats"):
+            return False
+        if "+" in str(probe.get("format_id") or ""):
+            return False
+        stream_url = str(probe.get("url") or "").strip()
+        parsed = urlparse(stream_url)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return False
+        url_path = parsed.path.lower()
+        if ".m3u8" in url_path or ".mpd" in url_path or "/manifest" in url_path:
+            return False
+        info_ext = str(probe.get("ext") or "").strip().lstrip(".").lower()
+        part_name = partial_path.name
+        if part_name.endswith(".part"):
+            part_name = part_name[:-5]
+        target_ext = (Path(part_name).suffix or target.suffix).lstrip(".").lower()
+        if not info_ext or not target_ext or info_ext != target_ext:
+            return False
+        return _tail_matches(partial_path, stream_url, probe_opts)
+
     def _extract_expired_through_page(self, job: dict, opts: dict,
                                       err: BaseException) -> dict | None:
         """The sniffed address died of old age — extract the take via its page.
@@ -2514,10 +2582,10 @@ class JobManager:
         A signed CDN link lasts minutes, not a night. When the worker sees
         403/410/expired and the job still remembers the page it came from
         (v0.50.1), yt-dlp is pointed at the page instead, returning the info
-        dict so the normal `_execute` pipeline finishes the job. Single-file
-        selectors pin the output name to the file the failed attempt had
-        already begun so yt-dlp keeps any `.part` bytes; split selectors keep
-        the caller's template for a clean download. Tried once, never a loop.
+        dict so the normal `_execute` pipeline finishes the job. When a `.part`
+        is on disk, phase 1 resolves the page stream without downloading and
+        phase 2 verifies its tail bytes via a 256-byte range probe before
+        pinning `outtmpl` to resume it. Tried once, never a loop.
         """
         page = str(job.get("page_url") or "").strip()
         if not page or page == job.get("url") or job.get("_page_retry"):
@@ -2559,14 +2627,28 @@ class JobManager:
             else:
                 retry.pop("http_headers", None)
 
-        selector = str(retry.get("format") or "")
-        pinned = bool(target is not None and target.name and "+" not in selector)
-        if pinned:
-            # pin the name: yt-dlp resumes a `.part` only when the target is
-            # the same file, and a page names a take differently than the
-            # address did. `%` is literal in a path but a template in yt-dlp.
-            stem = target.with_suffix("").as_posix().replace("%", "%%")
-            retry["outtmpl"] = stem + ".%(ext)s"
+        pinned = False
+        if target is not None and target.name and partial_path is not None:
+            probe_opts = dict(retry)
+            try:
+                probe = extract_info(probe_opts, page, download=False)
+                if self._should_pin_partial(target, partial_path, probe, probe_opts):
+                    # pin the name: yt-dlp resumes a `.part` only when the
+                    # target is the same file, and a page names a take
+                    # differently than the address did. `%` is literal in a
+                    # path but a template in yt-dlp; strip a trailing `.f<id>`
+                    # so a split-stream partial does not bake it into the name.
+                    stem = re.sub(
+                        r"\.f\d+$", "", target.with_suffix("").as_posix()
+                    ).replace("%", "%%")
+                    retry["outtmpl"] = stem + ".%(ext)s"
+                    pinned = True
+            except (_Cancelled, _AlreadyInLibrary, _DiskFull):
+                raise
+            except Exception as e:  # noqa: BLE001 - guard failure leaves pin off
+                if _is_disk_error(e):
+                    raise
+                pinned = False
 
         try:
             info = extract_info(retry, page, download=True)

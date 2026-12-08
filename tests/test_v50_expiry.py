@@ -8,6 +8,8 @@ completion pipeline. Once, never a loop.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import http.server
+import threading
 from pathlib import Path
 
 from suravidl_engine import jobs as jobs_mod
@@ -67,16 +69,20 @@ def test_the_page_is_asked_and_the_name_is_pinned(tmp_path, monkeypatch):
     mgr = _mgr(tmp_path)
     made = tmp_path / "dl" / "the take.mp4"
     made.write_bytes(b"x")
+    (tmp_path / "dl" / "the take.mp4.part").write_bytes(b"p" * 128)
     seen = {}
     expected = {"requested_downloads": [{"filepath": str(made)}], "id": "vid9"}
 
     def fake(opts, url, **kw):
+        if not kw.get("download"):
+            return {"url": "https://cdn.example/fresh.mp4", "ext": "mp4"}
         seen["url"] = url
         seen["outtmpl"] = opts.get("outtmpl")
         seen["format"] = opts.get("format")
         return expected
 
     monkeypatch.setattr(jobs_mod, "extract_info", fake)
+    monkeypatch.setattr(jobs_mod, "_tail_matches", lambda *a: True)
     job = _job(filepath=str(tmp_path / "dl" / "the take.mp4"))
 
     got = mgr._extract_expired_through_page(
@@ -143,6 +149,8 @@ def test_a_carried_partial_says_continued_and_a_fresh_one_says_fetched(tmp_path,
 
     def fake(opts, url, **kw):
         if url == PAGE:
+            if not kw.get("download"):
+                return {"url": "https://cdn.example/take.mp4", "ext": "mp4"}
             # yt-dlp renames the .part to the final name when it finishes a
             # download that continued one — that disappearance is the proof
             (tmp_path / "dl" / "take.mp4.part").unlink(missing_ok=True)
@@ -150,8 +158,9 @@ def test_a_carried_partial_says_continued_and_a_fresh_one_says_fetched(tmp_path,
         raise RuntimeError("HTTP Error 403: Forbidden")
 
     monkeypatch.setattr(jobs_mod, "extract_info", fake)
+    monkeypatch.setattr(jobs_mod, "_tail_matches", lambda *a: True)
 
-    (tmp_path / "dl" / "take.mp4.part").write_bytes(b"half")
+    (tmp_path / "dl" / "take.mp4.part").write_bytes(b"h" * 128)
     carried = mgr.create(MEDIA, page_url=PAGE, partials=[str(made)])
     mgr._execute(mgr._jobs[carried["id"]], None, None)
     assert "continued from the page" in (mgr.get(carried["id"])["note"] or "")
@@ -164,30 +173,62 @@ def test_a_carried_partial_says_continued_and_a_fresh_one_says_fetched(tmp_path,
 
 def test_successor_with_partials_and_brackets_continues_from_the_page(tmp_path, monkeypatch):
     mgr = _mgr(tmp_path)
+    payload = b"partial-bytes" * 20
     target = tmp_path / "dl" / "Take [abc123].mp4"
     part = tmp_path / "dl" / "Take [abc123].mp4.part"
-    part.write_bytes(b"partial-bytes")
+    part.write_bytes(payload)
     seen = {}
 
-    def fake(opts, url, **kw):
-        if url == PAGE:
-            seen["outtmpl"] = opts.get("outtmpl")
-            part.unlink(missing_ok=True)      # the carried .part is consumed
-            target.write_bytes(b"complete-bytes")
-            return {"requested_downloads": [{"filepath": str(target)}],
-                    "id": "abc123", "title": "Take"}
-        raise RuntimeError("HTTP Error 403: Forbidden")
+    class RangeHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
 
-    monkeypatch.setattr(jobs_mod, "extract_info", fake)
-    successor = mgr.create(MEDIA, page_url=PAGE, partials=[str(target)])
-    assert successor["filepath"] is None
+        def do_GET(self):
+            rng = self.headers.get("Range") or ""
+            if rng.startswith("bytes="):
+                s, e = rng[6:].split("-", 1)
+                start = int(s)
+                end = int(e) if e else len(payload) - 1
+                chunk = payload[start:end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
 
-    mgr._execute(mgr._jobs[successor["id"]], None, None)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RangeHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        media_url = f"http://127.0.0.1:{srv.server_address[1]}/media.mp4"
 
-    done = mgr.get(successor["id"])
-    assert done["status"] == "completed"
-    assert seen["outtmpl"] == str(tmp_path / "dl" / "Take [abc123].%(ext)s")
-    assert "continued from the page" in (done["note"] or "")
+        def fake(opts, url, **kw):
+            if url == PAGE:
+                if not kw.get("download"):
+                    return {"url": media_url, "ext": "mp4"}
+                seen["outtmpl"] = opts.get("outtmpl")
+                part.unlink(missing_ok=True)      # the carried .part is consumed
+                target.write_bytes(b"complete-bytes")
+                return {"requested_downloads": [{"filepath": str(target)}],
+                        "id": "abc123", "title": "Take"}
+            raise RuntimeError("HTTP Error 403: Forbidden")
+
+        monkeypatch.setattr(jobs_mod, "extract_info", fake)
+        successor = mgr.create(MEDIA, page_url=PAGE, partials=[str(target)])
+        assert successor["filepath"] is None
+
+        mgr._execute(mgr._jobs[successor["id"]], None, None)
+
+        done = mgr.get(successor["id"])
+        assert done["status"] == "completed"
+        assert seen["outtmpl"] == str(tmp_path / "dl" / "Take [abc123].%(ext)s")
+        assert "continued from the page" in (done["note"] or "")
+    finally:
+        srv.shutdown()
 
 
 def test_page_is_fetched_while_cookie_session_is_open(tmp_path, monkeypatch):
