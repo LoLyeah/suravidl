@@ -392,11 +392,12 @@ a { color: var(--accent-ink); text-decoration-color: var(--accent-line); text-un
   /* a static substitute keeps state readable without motion (v0.40.10): a
      busy control and a scanning scope stay visibly lit instead of freezing
      dark — the wait is still legible, it just does not move */
-  .btn.busy, .scopes[data-state="scan"] .scope .led {
+  .btn.busy, .get.busy, .ghost-sm.busy, .scopes[data-state="scan"] .scope .led {
     animation: none !important;
     opacity: 1 !important;
     box-shadow: 0 0 6px var(--accent) !important;
   }
+  .bar .fill.active::after { display: none; }
   body::before { animation: none !important; }
 }
 
@@ -424,7 +425,7 @@ header {
      chrome this wet edge read as a 1px seam above the header (2026-10-04
      desktop screenshot). The bar keeps its glass and hairline; the plates
      keep their wet edge. */
-  transition: box-shadow var(--t-base) ease;
+  transition: box-shadow var(--t-base) var(--e-out);
 }
 body.scrolled header { box-shadow: 0 8px 26px rgba(0,0,0,.28); }
 html[data-theme="light"] body.scrolled header { box-shadow: 0 8px 22px rgba(40,34,24,.14); }
@@ -464,7 +465,7 @@ header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: .2px; 
   font: inherit; font-size: 13px; font-weight: 600;
   border-radius: 10px 10px 0 0;
   border-bottom: 2px solid transparent;
-  transition: color var(--t-fast) ease, background var(--t-fast) ease;
+  transition: color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .tab:hover { color: var(--text); background: var(--glass-bg); } }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--glass-bg); }
@@ -530,9 +531,9 @@ header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: .2px; 
    own non-card children are. */
 .tab-in > :not(.card):not(.transport):not(.bins):not(.subpanel),
 .tab-in > .subpanel > :not(.card):not(.transport),
-.tab-in .card > *,
-.spanel-in > :not(.card),
-.spanel-in .card > * {
+.tab-in .card > :not(#jobs),
+.spanel-in > :not(.card):not(.transport),
+.spanel-in .card > :not(#jobs) {
   animation: contentIn var(--t-fast) var(--e-out) none;
 }
 @keyframes contentIn { from { opacity: 0; } }
@@ -554,7 +555,7 @@ main { display: block; padding: 18px 20px 110px; }
   background: var(--glass-bg); border: 1px solid var(--line);
   border-radius: 10px; color: var(--text); cursor: pointer;
   overflow: hidden;              /* nothing in the rail paints outside it */
-  transition: border-color var(--t-fast) ease, background var(--t-fast) ease;
+  transition: border-color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .bin:hover { border-color: var(--accent-line); background: var(--glass-bg-strong); } }
 .bin-title {
@@ -680,8 +681,8 @@ button { font: inherit; border: 0; cursor: pointer; }
   color: var(--text);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  transition: transform var(--t-fast) ease, background var(--t-fast) ease,
-              border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
+  transition: transform var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out),
+              border-color var(--t-fast) var(--e-out), box-shadow var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .btn:hover { background: var(--glass-bg-strong); border-color: var(--accent-line); } }
 .btn.sm { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
@@ -724,7 +725,8 @@ button { font: inherit; border: 0; cursor: pointer; }
   padding: 5px 10px; border-radius: 8px;
   background: transparent; border: 1px solid var(--line);
   color: var(--muted); font-size: 12.5px;
-  transition: color var(--t-fast) ease, border-color var(--t-fast) ease, background var(--t-fast) ease;
+  transition: color var(--t-fast) var(--e-out), border-color var(--t-fast) var(--e-out),
+              background var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .ghost-sm:hover { color: var(--text); border-color: var(--accent-line); background: var(--glass-bg); } }
 .ghost-sm.prime { border-color: var(--accent-line); color: var(--accent-ink); }
@@ -807,7 +809,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   /* a pick glides in, it does not blink (v0.42.1 motion audit) */
   transition: background var(--t-fast) var(--e-out),
               color var(--t-fast) var(--e-out),
-              border-color var(--t-fast) var(--e-out);
+              border-color var(--t-fast) var(--e-out),
+              transform var(--t-fast) var(--e-out);
 }
 .chip.tag { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); font-size: 10.5px; padding: 2px 7px; }
 /* a picked chip (subtitle languages) reads as picked; state lives in
@@ -1025,7 +1028,7 @@ table#formats { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   border-bottom: 1px solid var(--line);
 }
 #formats td { padding: 9px 10px 9px 0; border-top: 1px solid var(--line-soft); vertical-align: top; }
-#formats tbody tr { transition: background var(--t-fast) ease; }
+#formats tbody tr { transition: background var(--t-fast) var(--e-out); }
 @media (hover: hover) { #formats tbody tr:hover { background: var(--glass-bg); } }
 #formats .fmt-q { white-space: nowrap; font-weight: 600; }
 #formats .fmt-c { min-width: 160px; }
@@ -1042,7 +1045,8 @@ table#formats { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   background: var(--glass-bg); border: 1px solid var(--line);
   color: var(--accent-ink); font-size: 12px; font-weight: 700;
   letter-spacing: .06em; text-transform: uppercase;
-  transition: border-color var(--t-fast) ease, background var(--t-fast) ease, color var(--t-fast) ease;
+  transition: border-color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out),
+              color var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .get:hover { border-color: var(--accent-line); background: var(--accent-soft); } }
 .get.picked { border-color: var(--accent); background: var(--accent-soft); }
@@ -1089,7 +1093,7 @@ table#formats { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 #ovBlock > summary::-webkit-details-marker { display: none; }
 #ovBlock > summary::before {
   content: ""; width: 8px; height: 8px; border-radius: 2px;
-  background: var(--dim); transition: background var(--t-fast) ease;
+  background: var(--dim); transition: background var(--t-fast) var(--e-out);
 }
 #ovBlock[open] > summary::before { background: var(--accent); }
 #ovBlock[open] > summary { color: var(--text); }
@@ -1100,10 +1104,10 @@ details.card { padding: 0 18px 6px; }
    the intercepted summary clicks in app.js. prefers-reduced-motion clamps
    the transition itself to .001s, so the door is instant there, free. */
 #ovBlock .bay-body {
-  max-height: 0; opacity: 0; overflow: hidden;
-  transition: max-height var(--t-base) var(--e-out), opacity var(--t-base) var(--e-out);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--e-out);
 }
-#ovBlock[open] .bay-body { max-height: none; opacity: 1; }
+#ovBlock[open] .bay-body { opacity: 1; }
 
 /* ---------- empty states ---------- */
 /* v0.49.5: the hint is a block like any other; it sat flush against the
@@ -1151,7 +1155,6 @@ details.card { padding: 0 18px 6px; }
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: inset 0 1px 0 var(--glass-hi);
-  animation: enter var(--t-base) var(--e-out) both;
   /* skip layout/backdrop blur work for off-screen cards in long queues */
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
@@ -1200,7 +1203,7 @@ details.card { padding: 0 18px 6px; }
   text-transform: uppercase; color: var(--dim);
   font-family: "Martian Mono", ui-monospace, Menlo, monospace; }
 .jobtitle .chev { display: inline-flex; width: 9px; height: 9px; flex: none;
-  margin-right: 7px; color: var(--dim); transition: transform .15s ease;
+  margin-right: 7px; color: var(--dim); transition: transform var(--t-fast) var(--e-out);
   vertical-align: baseline; }
 .jobtitle .chev svg { width: 9px; height: 9px; fill: currentColor; }
 .job.open .jobtitle .chev { transform: rotate(180deg); }
@@ -1223,28 +1226,19 @@ details.card { padding: 0 18px 6px; }
    real fold now: the receipt collapses through grid-template-rows
    0fr → 1fr (v0.38.5 report: "no animation when the card is expanding
    or retracting"). A display: none swap cannot animate; this can. */
-.jdetails {
-  display: grid; grid-template-rows: 0fr;
-  margin-top: 0; opacity: 0; pointer-events: none;
-  transition: grid-template-rows var(--t-base) var(--e-out),
-              opacity var(--t-base) var(--e-out), margin-top var(--t-base) var(--e-out);
-}
+.jdetails { display: none; }
 .jdetails .jdgrid {
-  overflow: hidden; min-height: 0;
   display: grid; grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 12px; padding-top: 0;
-  border-top: 1px dashed transparent;
+  gap: 2px 12px; padding-top: 8px;
+  border-top: 1px dashed var(--line-soft);
   font-family: "Martian Mono", ui-monospace, Menlo, monospace;
   font-size: 11.5px; line-height: 1.5;
-  transition: padding-top var(--t-base) var(--e-out),
-              border-top-color var(--t-base) var(--e-out);
 }
-.job.open .jdetails {
-  grid-template-rows: 1fr; margin-top: 9px; opacity: 1; pointer-events: auto;
-}
+.job.open .jdetails { display: block; margin-top: 9px; }
 .job.open .jdetails .jdgrid {
-  padding-top: 8px; border-top-color: var(--line-soft);
+  animation: jdIn var(--t-fast) var(--e-out) none;
 }
+@keyframes jdIn { from { opacity: 0; transform: translateY(-4px); } }
 .jdetails .jdlbl { color: var(--muted); }
 .jdetails .jdval, .jdetails .jdpath { color: var(--text); overflow-wrap: anywhere; }
 /* the compact ellipsised path in the actions row is redundant once the
@@ -1262,14 +1256,15 @@ details.card { padding: 0 18px 6px; }
   gap: 7px; padding: 10px 6px 9px; font: inherit; font-size: 11px; font-weight: 600;
   letter-spacing: .07em; text-transform: uppercase; cursor: pointer; white-space: nowrap;
   border-bottom: 2px solid transparent; margin-bottom: -1px;
-  transition: color .15s ease, border-color .15s ease; }
+  transition: color var(--t-fast) var(--e-out), border-color var(--t-fast) var(--e-out),
+              transform var(--t-fast) var(--e-out); }
 .subbtn:active { transform: scale(.97); }
 .subbtn.on { color: var(--accent); border-bottom-color: var(--accent-line); }
 .subbtn .subcount { font-family: "Martian Mono", ui-monospace, Menlo, monospace;
   font-size: 11px; letter-spacing: 0; color: var(--dim);
   background: var(--smoked-glass-strong); border-radius: 999px; padding: 1px 7px; }
 .subbtn.on .subcount { color: var(--accent); }
-@media (hover: hover) { .subbtn:hover { color: var(--ink); } }
+@media (hover: hover) { .subbtn:hover { color: var(--text); } }
 @media (pointer: coarse) { .subbtn { min-height: 44px; } }
 
 /* ---------- v0.46.2: the watch list ---------- */
@@ -1305,20 +1300,22 @@ details.card { padding: 0 18px 6px; }
   box-shadow: inset 0 1px 3px rgba(0,0,0,.45);
 }
 .bar .fill {
-  height: 100%; width: 0;
+  height: 100%; width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
   border-radius: 6px;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   box-shadow: 0 0 10px -2px var(--accent-line);
 }
 .bar .fill.active {
-  transition: width var(--t-poll) linear;
+  transition: transform var(--t-poll) linear;
 }
 .bar .fill.active::after {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(100deg, transparent 20%, var(--sheen) 50%, transparent 80%);
   animation: shimmer 1.6s linear infinite;
 }
-.bar .fill.indet { width: 100%; background: var(--line); opacity: .6; }
+.bar .fill.indet { transform: scaleX(1); background: var(--line); opacity: .6; }
 @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* failed rows: the human line first, the machine text behind an affordance */
@@ -1503,7 +1500,8 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
   flex: none; padding: 7px 13px; border-radius: 9px; cursor: pointer;
   background: transparent; border: 1px solid transparent;
   color: var(--muted); font-size: 12.5px; font-weight: 600;
-  transition: color var(--t-fast) ease, background var(--t-fast) ease, border-color var(--t-fast) ease;
+  transition: color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out),
+              border-color var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .stab:hover { color: var(--text); background: var(--glass-bg); } }
 .stab.active { color: var(--text); background: var(--glass-bg); border-color: var(--accent-line); }
@@ -1573,7 +1571,7 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
   padding: 10px; border-radius: 12px; cursor: pointer;
   background: var(--glass-bg); border: 1px solid var(--line);
   color: var(--muted); font-size: 12px;
-  transition: border-color var(--t-fast) ease;
+  transition: border-color var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .swatch:hover { border-color: var(--accent-line); } }
 .swatch.on {
@@ -1773,20 +1771,23 @@ footer .linkbtn { color: var(--accent-ink); }
 /* every answer folds like the deck's bay door (v0.42.1): the FAQ used to
    snap open and shut while the newest door glided */
 .faq-body {
-  max-height: 0; opacity: 0; overflow: hidden;
-  transition: max-height var(--t-base) var(--e-out), opacity var(--t-base) var(--e-out);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--e-out);
 }
-.faq-item[open] .faq-body { max-height: none; opacity: 1; }
+.faq-item[open] .faq-body { opacity: 1; }
 
 #tourShade { position: fixed; inset: 0; z-index: 1400; pointer-events: none; }
 #tourShade.hidden { display: none; }
 .tour-ring {
   position: fixed; border: 2px solid var(--accent); border-radius: 14px;
   box-shadow: 0 0 0 100vmax rgba(5, 7, 10, .55);
-  pointer-events: none; transition: left .18s ease, top .18s ease,
-              width .18s ease, height .18s ease;
+  pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } }
+.tour-ring.tour-step {
+  transition: left var(--t-fast) var(--e-out), top var(--t-fast) var(--e-out),
+              width var(--t-fast) var(--e-out), height var(--t-fast) var(--e-out);
+}
+@media (prefers-reduced-motion: reduce) { .tour-ring.tour-step { transition: none; } }
 .tour-card {
   position: fixed; z-index: 1401; pointer-events: auto;
   /* the modal's own recipe: without the blur the page reads straight through
@@ -1834,8 +1835,8 @@ footer .linkbtn { color: var(--accent-ink); }
     padding: 5px 4px;
     border: 1px solid transparent; border-radius: 15px;
     min-height: 44px; justify-content: center; position: relative;
-    transition: color var(--t-fast) ease, background var(--t-fast) ease,
-                border-color var(--t-fast) ease;
+    transition: color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out),
+                border-color var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
   }
   /* the count rides the icon's corner, OUT of flow: as a flow child of the
      centered column it stretched the tab and pushed icon+label up against
@@ -1945,9 +1946,18 @@ footer .linkbtn { color: var(--accent-ink); }
 }
 
 /* theme switch: one 460ms wash-scoped class (set by applyTheme) */
-html.theming, html.theming *, html.theming *::before, html.theming *::after {
-  transition: background-color var(--t-slow) ease, color var(--t-slow) ease,
-              border-color var(--t-slow) ease !important;
+@media (prefers-reduced-motion: no-preference) {
+  html.theming body,
+  html.theming header,
+  html.theming .tabs,
+  html.theming .card,
+  html.theming .modal,
+  html.theming .transport,
+  html.theming .btn,
+  html.theming .bins {
+    transition: background-color var(--t-slow) var(--e-out), color var(--t-slow) var(--e-out),
+                border-color var(--t-slow) var(--e-out);
+  }
 }
 
 /* a row that is being removed leaves the way a toast leaves — down and out */

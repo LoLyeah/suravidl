@@ -74,10 +74,10 @@ def test_the_transport_keeps_its_glass():
 
 
 def test_the_bay_opens_with_a_door():
-    """'This download only' grows and settles instead of popping: the body
-    animates max-height + opacity from the details toggle event."""
+    """'This download only' fades in cleanly instead of popping or animating
+    max-height: the body transitions opacity from the details toggle event."""
     body_css = _block("#ovBlock .bay-body")
-    assert "max-height" in body_css and "overflow: hidden" in body_css
+    assert "opacity" in body_css and "max-height" not in body_css
     assert "transition" in body_css
     # the door is wired in JS: summary clicks are intercepted so <details>
     # never snaps its content — the wrapper transitions instead

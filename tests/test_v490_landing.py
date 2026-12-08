@@ -32,7 +32,8 @@ def test_the_beat_only_fires_on_a_real_transition():
     assert 'const was = row.dataset.status;' in APP
     assert 'LANDED.add(j.id);' in APP
     # and it must not stick around to replay on the next poll
-    assert 'fresh.classList.remove("landed"), 720' in APP
+    assert 'fresh.classList.remove("landed")' in APP
+    assert "motionMs(" in APP.split('fresh.classList.add("landed")')[1][:600]
 
 
 def test_the_beat_is_a_stamp_and_a_sweep():

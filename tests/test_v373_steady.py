@@ -65,8 +65,8 @@ def test_the_chosen_tab_wears_a_squircle_outline():
     padding: 5px 4px;
     border: 1px solid transparent; border-radius: 15px;
     min-height: 44px; justify-content: center; position: relative;
-    transition: color var(--t-fast) ease, background var(--t-fast) ease,
-                border-color var(--t-fast) ease;
+    transition: color var(--t-fast) var(--e-out), background var(--t-fast) var(--e-out),
+                border-color var(--t-fast) var(--e-out), transform var(--t-fast) var(--e-out);
   }"""
     assert cell in CSS, "the phone tab is not the squircle cell"
     assert ".tab.active { border-color: var(--accent-line); background: var(--glass-bg); }" in CSS

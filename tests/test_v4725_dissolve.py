@@ -45,9 +45,9 @@ def test_only_the_contents_dissolve():
     block = CSS[CSS.index(".tab-in > :not(.card)"):]
     block = block[:block.index("@keyframes")]
     assert ".tab-in > :not(.card):not(.transport):not(.bins)" in block
-    assert ".tab-in .card > *" in block
+    assert ".tab-in .card > :not(#jobs)" in block
     assert ".spanel-in > :not(.card)" in block
-    assert ".spanel-in .card > *" in block
+    assert ".spanel-in .card > :not(#jobs)" in block
     assert "animation: contentIn var(--t-fast) var(--e-out) none" in block
 
 

@@ -122,16 +122,16 @@ def test_the_modal_exit_accelerates_out():
 def test_the_receipt_fold_rides_the_house_tokens():
     assert ".28s" not in CSS
     assert "cubic-bezier(.2,.7,.3,1)" not in CSS
-    i = CSS.index(".jdetails {")
-    assert "var(--t-base) var(--e-out)" in CSS[i:i + 300]
-    i = CSS.index("transition: padding-top")
-    assert "var(--t-base) var(--e-out)" in CSS[i:i + 130]
+    i = CSS.index(".job.open .jdetails .jdgrid")
+    assert "var(--t-fast) var(--e-out)" in CSS[i:i + 200]
+    i = CSS.index(".jobtitle .chev {")
+    assert "var(--t-fast) var(--e-out)" in CSS[i:i + 200]
 
 
 def test_the_js_fallbacks_honour_reduced_motion():
     lr = _fn("leaveRow")
     assert "motionMs(400)" in lr, "the 400ms fallback must clamp to zero"
-    assert "motionMs(500)" in _fn("wireBayDoor"), \
+    assert "motionMs(300)" in _fn("wireBayDoor"), \
         "the door's never-jam fallback must clamp to zero"
 
 

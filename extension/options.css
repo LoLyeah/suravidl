@@ -63,6 +63,7 @@ input[type="text"], input[type="password"] {
   border: 1px solid var(--line);
   border-radius: 10px;
   outline: none;
+  transition: border-color var(--t-fast) var(--e-out), box-shadow var(--t-fast) var(--e-out);
 }
 input[type="text"]:focus, input[type="password"]:focus {
   border-color: var(--accent-line);
@@ -93,6 +94,8 @@ input[type="text"]:focus, input[type="password"]:focus {
   border: 1px solid var(--line);
   border-radius: 10px;
   cursor: pointer;
+  transition: color var(--t-fast) var(--e-out), border-color var(--t-fast) var(--e-out),
+              background-color var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .reveal:hover { color: var(--text); border-color: var(--line-soft); } }
 
@@ -105,6 +108,8 @@ input[type="text"]:focus, input[type="password"]:focus {
   border: 1px solid var(--accent-line);
   border-radius: 10px;
   cursor: pointer;
+  transition: filter var(--t-fast) var(--e-out), background-color var(--t-fast) var(--e-out),
+              border-color var(--t-fast) var(--e-out);
 }
 @media (hover: hover) { .save:hover { filter: brightness(1.06); } }
 

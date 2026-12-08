@@ -1321,9 +1321,19 @@ function motionMs(ms) {
   } catch (e) { return ms; }
 }
 function dismiss(t) {
-  if (!t.parentNode) return;
+  if (!t.parentNode || t.classList.contains("leaving")) return;
   t.classList.add("leaving");
-  setTimeout(() => t.remove(), motionMs(260));
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    t.removeEventListener("animationend", onEnd);
+    t.remove();
+  };
+  const onEnd = (e) => { if (e.target === t) finish(); };
+  t.addEventListener("animationend", onEnd);
+  const timer = setTimeout(finish, motionMs(260));
 }
 
 /* ---------- modal transitions ---------- */
@@ -1335,6 +1345,11 @@ function modalFocusables(m) {
 }
 function openModal(m) {
   clearTimeout(m._closeTimer);
+  m._closeTimer = 0;
+  if (m._closeEnd) {
+    m.removeEventListener("transitionend", m._closeEnd);
+    m._closeEnd = null;
+  }
   // a dialog is a room: focus moves in, Tab stays in, focus comes home when
   // it closes (v0.40.10 audit — aria-modal promised this and the code let
   // Tab wander into the page behind the overlay)
@@ -1365,8 +1380,21 @@ function openModal(m) {
   }
 }
 function closeModal(m) {
-  m.classList.add("closing");
-  m._closeTimer = setTimeout(() => {
+  clearTimeout(m._closeTimer);
+  if (m._closeEnd) {
+    m.removeEventListener("transitionend", m._closeEnd);
+    m._closeEnd = null;
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(m._closeTimer);
+    m._closeTimer = 0;
+    if (m._closeEnd) {
+      m.removeEventListener("transitionend", m._closeEnd);
+      m._closeEnd = null;
+    }
     m.classList.remove("closing");
     m.classList.add("hidden");
     if (m._trap) {
@@ -1376,7 +1404,13 @@ function closeModal(m) {
     const back = m._returnFocus;
     m._returnFocus = null;
     if (back && document.contains(back)) back.focus();
-  }, motionMs(170));
+  };
+  m.classList.add("closing");
+  m._closeEnd = (e) => {
+    if (e.target === m && e.propertyName === "opacity") finish();
+  };
+  m.addEventListener("transitionend", m._closeEnd);
+  m._closeTimer = setTimeout(finish, motionMs(170));
 }
 
 /* ---------- clipboard ---------- */
@@ -1642,7 +1676,7 @@ function applyTheme(theme, glass, accent) {
   // snapped instantly — the UI looked torn for a third of a second (motion
   // review). Scoped to a class that lives only for the switch, so hover
   // feedback keeps its own much faster timing the rest of the time.
-  if (changed) {
+  if (changed && motionMs(1) > 0) {
     clearTimeout(applyTheme._t);
     r.classList.add("theming");
     applyTheme._t = setTimeout(() => r.classList.remove("theming"),
@@ -2875,9 +2909,39 @@ function renderOvCount() {
   const bar = $("armedBar");
   const txt = $("armedText");
   if (!n) {
+    clearTimeout(bar._clearT);
+    bar._clearT = 0;
+    if (bar._clearEnd) {
+      bar.removeEventListener("transitionend", bar._clearEnd);
+      bar._clearEnd = null;
+    }
+    const wasOpen = bar.classList.contains("armed-open");
     bar.classList.remove("armed-open");
-    txt.textContent = "";
+    const clearTxt = () => {
+      clearTimeout(bar._clearT);
+      bar._clearT = 0;
+      if (bar._clearEnd) {
+        bar.removeEventListener("transitionend", bar._clearEnd);
+        bar._clearEnd = null;
+      }
+      if (!bar.classList.contains("armed-open")) txt.textContent = "";
+    };
+    if (!wasOpen || motionMs(1) === 0) {
+      clearTxt();
+    } else {
+      bar._clearEnd = (e) => {
+        if (e.target === bar && e.propertyName === "grid-template-rows") clearTxt();
+      };
+      bar.addEventListener("transitionend", bar._clearEnd);
+      bar._clearT = setTimeout(clearTxt, motionMs(260));
+    }
   } else {
+    clearTimeout(bar._clearT);
+    bar._clearT = 0;
+    if (bar._clearEnd) {
+      bar.removeEventListener("transitionend", bar._clearEnd);
+      bar._clearEnd = null;
+    }
     const entry = OV.name
       ? (PRESETS || []).find((p) => p.name === OV.name) : null;
     const k = patch ? Object.keys(patch).length : 0;
@@ -3678,8 +3742,8 @@ function jobRow(j) {
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
     if (sized) bar.setAttribute("aria-valuenow", progressPct(j).toFixed(0));
-    const fill = el("div", "fill active" + (sized ? "" : " indet"));
-    fill.style.width = sized ? progressPct(j).toFixed(1) + "%" : "100%";
+    const fill = el("div", "fill" + (j.status === "queued" ? "" : " active") + (sized ? "" : " indet"));
+    fill.style.transform = sized ? `scaleX(${(progressPct(j) / 100).toFixed(4)})` : "scaleX(1)";
     bar.append(fill);
     row._barEl = bar;
     row._fillEl = fill;
@@ -4010,8 +4074,22 @@ function updateJobRow(row, j) {
     if (j.status === "completed" && was && ACTIVE.has(was) && !LANDED.has(j.id)) {
       LANDED.add(j.id);
       if (LANDED.size > 300) LANDED.delete(LANDED.values().next().value);
-      fresh.classList.add("landed");
-      setTimeout(() => fresh.classList.remove("landed"), 720);
+      if (motionMs(1) > 0) {
+        fresh.classList.add("landed");
+        let landedDone = false;
+        const clearLanded = () => {
+          if (landedDone) return;
+          landedDone = true;
+          clearTimeout(landedT);
+          fresh.removeEventListener("animationend", onLandEnd);
+          fresh.classList.remove("landed");
+        };
+        const onLandEnd = (e) => {
+          if (e.target === fresh && e.animationName === "scanPass") clearLanded();
+        };
+        fresh.addEventListener("animationend", onLandEnd);
+        const landedT = setTimeout(clearLanded, motionMs(560));
+      }
     }
     row.replaceWith(fresh);
     return fresh;
@@ -4051,9 +4129,9 @@ function updateJobRow(row, j) {
   const fill = row._fillEl !== undefined ? row._fillEl : (row._fillEl = row.querySelector(".fill"));
   if (fill && !fill.classList.contains("indet")) {
     const pct = progressPct(j);
-    const w = pct.toFixed(1) + "%";
+    const w = `scaleX(${(pct / 100).toFixed(4)})`;
     if (row._lastWidth !== w) {
-      fill.style.width = w;
+      fill.style.transform = w;
       row._lastWidth = w;
       const bar = row._barEl !== undefined ? row._barEl : (row._barEl = row.querySelector(".bar"));
       const now = pct.toFixed(0);
@@ -4113,6 +4191,7 @@ function applyQueueFilter() {
   if (!box) return;
   const byId = new Map((LAST_JOBS || []).map((j) => [j.id, j]));
   let shown = 0, hidden = 0, shownFiled = 0, shownFailed = 0;
+  let leavingCount = 0;
   for (const row of box.querySelectorAll(".job")) {
     const bucket = queueBucket(row.dataset.status || "");
     const job = byId.get(row.dataset.id);
@@ -4126,37 +4205,41 @@ function applyQueueFilter() {
       // a filter flipped mid-flight reverses cleanly: clear whatever the
       // previous pass on this row started (v0.42.1)
       if (row._hideT) { clearTimeout(row._hideT); row._hideT = 0; }
+      if (row._hideEnd) { row.removeEventListener("animationend", row._hideEnd); row._hideEnd = null; }
       if (row.classList.contains("hidden") || row.classList.contains("leaving")) {
         row.classList.remove("hidden");
         row.classList.remove("leaving");
         row.classList.add("swap");   // it returns: soft, like a rebuilt row
       }
     } else if (!row.classList.contains("hidden") && !row.classList.contains("leaving")) {
-      // rows glide out, then hide — the sieve used to jump (v0.42.1 motion
-      // audit): same exit as a dismissed job, with the reverse handled above
-      row.classList.add("leaving");
-      const settle = () => {
-        if (row._hideT) { clearTimeout(row._hideT); row._hideT = 0; }
-        const matches = QFILTER === "all" ||
-          queueBucket(row.dataset.status || "") === QFILTER;
-        const curWords = searchWords(QSEARCH);
-        const curJob = (LAST_JOBS || []).find((j) => j.id === row.dataset.id);
-        const curSearch = !curWords.length ||
-          (curJob ? curWords.every((w) => jobSearchHaystack(curJob).includes(w)) : false);
-        if (matches && curSearch) { row.classList.remove("leaving"); return; }
+      if (leavingCount < 8 && motionMs(1) > 0) {
+        leavingCount += 1;
+        // rows glide out, then hide — capped at 8 rows per pass so a 300-row
+        // filter never promotes hundreds of glass layers at once
+        row.classList.add("leaving");
+        const settle = () => {
+          if (row._hideT) { clearTimeout(row._hideT); row._hideT = 0; }
+          if (row._hideEnd) { row.removeEventListener("animationend", row._hideEnd); row._hideEnd = null; }
+          const matches = QFILTER === "all" ||
+            queueBucket(row.dataset.status || "") === QFILTER;
+          const curWords = searchWords(QSEARCH);
+          const curJob = byId.get(row.dataset.id);
+          const curSearch = !curWords.length ||
+            (curJob ? curWords.every((w) => jobSearchHaystack(curJob).includes(w)) : false);
+          if (matches && curSearch) { row.classList.remove("leaving"); return; }
+          row.classList.add("hidden");
+          row.classList.remove("leaving");
+        };
+        const h = (ev) => {
+          if (ev.target !== row) return;
+          settle();
+        };
+        row._hideEnd = h;
+        row.addEventListener("animationend", h);
+        row._hideT = setTimeout(settle, motionMs(280));
+      } else {
         row.classList.add("hidden");
-        row.classList.remove("leaving");
-      };
-      const h = (ev) => {
-        if (ev.target !== row) return;
-        row.removeEventListener("animationend", h);
-        settle();
-      };
-      row.addEventListener("animationend", h);
-      row._hideT = setTimeout(() => {
-        row.removeEventListener("animationend", h);
-        settle();
-      }, motionMs(280));
+      }
       hidden += 1;
     } else {
       hidden += 1;   // already hidden, or on its way: it still counts
@@ -4249,35 +4332,57 @@ function showQueueTrouble(e) {
  *  ends, with a timer as a backstop for a hidden tab (where animations do not
  *  run and `animationend` never arrives), and the guard keeps a second poll
  *  from restarting an exit already in flight. */
+function markRowEnter(row) {
+  if (motionMs(1) === 0) return;
+  row.classList.add("enter");
+  let done = false;
+  const clear = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    row.removeEventListener("animationend", onEnd);
+    row.classList.remove("enter");
+  };
+  const onEnd = (e) => { if (e.target === row) clear(); };
+  row.addEventListener("animationend", onEnd);
+  const timer = setTimeout(clear, motionMs(260));
+}
+
 function leaveRow(node, keepView) {
   if (!node || node.classList.contains("leaving")) return;
   node.classList.add("leaving");
-  let gone = false;
-  const drop = () => {
-    if (gone) return;
-    gone = true;
-    // v0.45.13: the reader's spot must survive the drop. Remember the
-    // topmost row still visible, take the height away, put the view back
-    // where it was — Chromium's native anchoring can pick the DYING row
-    // as its anchor and then land the viewport anywhere (the 2026-10-07
-    // report: deleting a failed job scrolled the screen to the page's
-    // end). Only rows the ENGINE's list drops pass keepView; a chip
-    // filter hiding a row is the user's own doing and keeps the plain exit.
+  const q = leaveRow._q || (leaveRow._q = []);
+  const flush = () => {
+    leaveRow._raf = 0;
+    leaveRow._t = 0;
+    const batch = q.splice(0);
+    if (!batch.length) return;
     let anchor = null;
-    if (keepView) {
+    const parent = batch.find((x) => x.node.parentElement)?.node.parentElement;
+    if (parent && batch.some((x) => x.keepView)) {
       const vh = window.innerHeight;
-      for (const r of node.parentElement.children) {
-        if (r === node || !r.classList.contains("job")
-            || r.classList.contains("leaving")) continue;
+      for (const r of parent.children) {
+        if (!r.classList.contains("job") || r.classList.contains("leaving")) continue;
         const b = r.getBoundingClientRect();
         if (b.bottom > 0 && b.top < vh) { anchor = { el: r, y: b.top }; break; }
       }
     }
-    node.remove();
+    for (const { node: n } of batch) n.remove();
     if (anchor && document.contains(anchor.el)) {
       const sc = document.scrollingElement || document.documentElement;
       const dy = anchor.el.getBoundingClientRect().top - anchor.y;
       if (Math.abs(dy) > 4) sc.scrollTop = Math.max(0, sc.scrollTop + dy);
+    }
+  };
+  let gone = false;
+  const drop = () => {
+    if (gone) return;
+    gone = true;
+    q.push({ node, keepView });
+    if (document.hidden) {
+      if (!leaveRow._t) leaveRow._t = setTimeout(flush, 0);
+    } else if (!leaveRow._raf) {
+      leaveRow._raf = requestAnimationFrame(flush);
     }
   };
   node.addEventListener("animationend", (e) => {
@@ -4530,7 +4635,7 @@ async function refreshJobs() {
     if (!list.length) {
       // rows that are gone should leave, not blink out: the same exit the
       // delete path uses, then the empty state fades in behind them
-      box.querySelectorAll(".job").forEach(leaveRow);
+      box.querySelectorAll(".job").forEach((r) => leaveRow(r, false));
       if (!box.querySelector(".empty")) {
         box.append(el("div", "empty",
           t("Nothing in the queue. Downloads you start land here — finished ones stay put so you can open, share or delete them.")));
@@ -4562,7 +4667,7 @@ async function refreshJobs() {
       for (const j of list) {
         const row = jobRow(j);
         row.dataset.id = j.id;
-        row.classList.add("enter");
+        markRowEnter(row);
         if (!firstFailed && (j.status === "error" || j.status === "interrupted")) firstFailed = row;
         if (!firstFiled && j.status === "completed") firstFiled = row;
         if (QUEUE_BUCKETS.error.includes(j.status)) failedN += 1;
@@ -4583,7 +4688,7 @@ async function refreshJobs() {
         if (!row) {
           row = jobRow(j);
           row.dataset.id = j.id;
-          row.classList.add("enter");
+          markRowEnter(row);
         } else {
           row = updateJobRow(row, j);
         }
@@ -5404,6 +5509,8 @@ const TOUR = [
 ];
 let TOUR_ON = false;
 let TOUR_STEP = 0;
+let TOUR_RAF = 0;
+let TOUR_STEP_T = 0;
 
 function tourPlace() {
   const step = TOUR[TOUR_STEP];
@@ -5413,7 +5520,7 @@ function tourPlace() {
   if (!r || r.width < 2 || r.height < 2) {
     // a target this device does not show: move on, never point at nothing
     TOUR_STEP += 1;
-    return TOUR_STEP >= TOUR.length ? tourEnd() : tourShow();
+    return TOUR_STEP >= TOUR.length ? tourEnd() : tourShow(true);
   }
   const ring = $("tourRing");
   const card = $("tourCard");
@@ -5430,7 +5537,18 @@ function tourPlace() {
   card.style.top = Math.round(y) + "px";
 }
 
-function tourShow() {
+function tourSchedulePlace() {
+  if (!TOUR_ON || TOUR_RAF) return;
+  TOUR_RAF = requestAnimationFrame(() => {
+    TOUR_RAF = 0;
+    if (!TOUR_ON) return;
+    const ring = $("tourRing");
+    if (ring) ring.classList.remove("tour-step");
+    tourPlace();
+  });
+}
+
+function tourShow(animateStep = false) {
   const step = TOUR[TOUR_STEP];
   if (!step || !TOUR_ON) return;
   if (step.tab) showTab(step.tab);
@@ -5443,35 +5561,67 @@ function tourShow() {
   try { $("tourNext").focus({ preventScroll: true }); } catch (_) {}
   const target = document.querySelector(step.sel);
   if (target && target.scrollIntoView) target.scrollIntoView({ block: "center" });
-  requestAnimationFrame(tourPlace);
+  if (TOUR_RAF) { cancelAnimationFrame(TOUR_RAF); TOUR_RAF = 0; }
+  TOUR_RAF = requestAnimationFrame(() => {
+    TOUR_RAF = 0;
+    if (!TOUR_ON) return;
+    const ring = $("tourRing");
+    clearTimeout(TOUR_STEP_T);
+    if (animateStep && ring.style.width && motionMs(1) > 0) {
+      ring.classList.add("tour-step");
+      TOUR_STEP_T = setTimeout(() => ring.classList.remove("tour-step"), motionMs(180));
+    } else {
+      ring.classList.remove("tour-step");
+    }
+    tourPlace();
+  });
 }
 
 function tourNext() {
   if (TOUR_STEP >= TOUR.length - 1) return tourEnd();
   TOUR_STEP += 1;
-  tourShow();
+  tourShow(true);
 }
 
 function tourBack() {
   if (TOUR_STEP <= 0) return;
   TOUR_STEP -= 1;
-  tourShow();
+  tourShow(true);
 }
 
 function tourEnd() {
   TOUR_ON = false;
+  if (TOUR_RAF) { cancelAnimationFrame(TOUR_RAF); TOUR_RAF = 0; }
+  clearTimeout(TOUR_STEP_T);
+  TOUR_STEP_T = 0;
   $("tourShade").classList.add("hidden");
-  window.removeEventListener("resize", tourPlace);
-  window.removeEventListener("scroll", tourPlace, true);
+  const ring = $("tourRing");
+  if (ring) {
+    ring.classList.remove("tour-step");
+    ring.style.left = "";
+    ring.style.top = "";
+    ring.style.width = "";
+    ring.style.height = "";
+  }
+  const card = $("tourCard");
+  if (card) {
+    card.style.width = "";
+    card.style.left = "";
+    card.style.top = "";
+  }
+  window.removeEventListener("resize", tourSchedulePlace);
+  window.removeEventListener("scroll", tourSchedulePlace, true);
 }
 
 function startTour() {
   TOUR_ON = true;
   TOUR_STEP = 0;
   $("tourShade").classList.remove("hidden");
-  window.addEventListener("resize", tourPlace);
-  window.addEventListener("scroll", tourPlace, true);
-  tourShow();
+  const ring = $("tourRing");
+  if (ring) ring.classList.remove("tour-step");
+  window.addEventListener("resize", tourSchedulePlace, { passive: true });
+  window.addEventListener("scroll", tourSchedulePlace, { passive: true, capture: true });
+  tourShow(false);
 }
 
 function wireWelcome() {
@@ -6683,7 +6833,7 @@ function wireBayDoor(d, bodyEl) {
   };
   const onEnd = (fn) => {                          // never two live listeners
     const h = (ev) => {
-      if (ev.propertyName !== "max-height") return;
+      if (ev.propertyName !== "opacity") return;
       body.removeEventListener("transitionend", h);
       if (body._doorEnd === h) body._doorEnd = null;
       fn();
@@ -6702,26 +6852,37 @@ function wireBayDoor(d, bodyEl) {
     e.preventDefault();                            // <details> must not snap
     const wantsOpen = !d.open || closing;          // a mid-close click reverses
     disarm();
-    if (wantsOpen) {
-      if (!d.open) {                               // from shut: start at zero
-        body.style.maxHeight = "0px";
-        void body.offsetHeight;
-      }
-      d.open = true;
-      body.style.maxHeight = body.scrollHeight + "px";
-      body.style.opacity = "1";
-      onEnd(() => { if (d.open && !closing) body.style.maxHeight = "none"; });
+    if (motionMs(1) === 0) {
+      body.style.maxHeight = "";
+      body.style.opacity = "";
+      d.open = wantsOpen;
       return;
     }
-    closing = true;                                // close: play the door, then flip
-    body.style.maxHeight = body.scrollHeight + "px";
-    void body.offsetHeight;
-    body.style.maxHeight = "0px";
+    if (wantsOpen) {
+      const wasShut = !d.open;
+      d.open = true;
+      if (wasShut) {
+        body.style.opacity = "0";
+        void body.offsetHeight;
+      }
+      body.style.opacity = "1";
+      const settleOpen = () => {
+        if (d.open && !closing) {
+          disarm();
+          body.style.maxHeight = "";
+          body.style.opacity = "";
+        }
+      };
+      onEnd(settleOpen);
+      fallback = setTimeout(settleOpen, motionMs(300));
+      return;
+    }
+    closing = true;                                // close: fade, then flip
     body.style.opacity = "0";
-    onEnd(() => { if (closing) { closing = false; seal(); } });
+    onEnd(() => { if (closing) { disarm(); seal(); } });
     fallback = setTimeout(() => {                  // a door that can never jam
-      if (closing) { closing = false; seal(); }
-    }, motionMs(500));
+      if (closing) { disarm(); seal(); }
+    }, motionMs(300));
   });
 }
 wireBayDoor($("ovBlock"));
@@ -7008,6 +7169,14 @@ function extOf(p) {
 
 /** The player modal, driven by whatever URL carries the media. */
 function openPlayerSrc(title, src, ext) {
+  const modal = $("playModal");
+  if (modal) {
+    clearTimeout(modal._clearTimer);
+    modal._clearTimer = 0;
+  }
+  if (PLAY_NODE && typeof PLAY_NODE.pause === "function") {
+    try { PLAY_NODE.pause(); } catch (_) {}
+  }
   const isVideo = ["mp4", "m4v", "webm", "mkv", "mov"].includes(ext);
   const isText = ["srt", "vtt"].includes(ext);
   $("playTitle").textContent = title || t("download");
@@ -7053,10 +7222,18 @@ function openPlayerSrc(title, src, ext) {
 function closePlayer() {
   // the same exit every other dialog uses, then release the media element so a
   // hidden player cannot keep playing; closing used to hard-cut (motion review)
-  closeModal($("playModal"));
+  const modal = $("playModal");
+  if (PLAY_NODE && typeof PLAY_NODE.pause === "function") {
+    try { PLAY_NODE.pause(); } catch (_) {}
+  }
+  closeModal(modal);
   PLAY_NODE = null;            // v0.40.4: nothing left to mark
   PLAY_JOB = null;             // v0.46.9: and nothing left to cut
-  setTimeout(() => $("playBody").replaceChildren(), motionMs(180));
+  clearTimeout(modal._clearTimer);
+  modal._clearTimer = setTimeout(() => {
+    modal._clearTimer = 0;
+    $("playBody").replaceChildren();
+  }, motionMs(180));
 }
 
 /** v0.40.4: Mark in / Mark out — the player's own clock writes the clip
@@ -7356,12 +7533,15 @@ function initBatch() {
 let SUBTAB = "link";
 
 function showSub(name, opts) {
+  const prev = SUBTAB;
   SUBTAB = ["link", "batch", "follows"].includes(name) ? name : "link";
+  let incoming = null;
   for (const n of ["link", "batch", "follows"]) {
     const id = "sub" + n[0].toUpperCase() + n.slice(1);
     const panel = $(id);
     const btn = $(id + "Btn");
     const on = n === SUBTAB;
+    if (on) incoming = panel;
     if (panel) panel.classList.toggle("hidden", !on);
     if (btn) {
       btn.classList.toggle("on", on);
@@ -7369,6 +7549,7 @@ function showSub(name, opts) {
       btn.tabIndex = on ? 0 : -1;
     }
   }
+  if (incoming && prev !== SUBTAB) markArrival(incoming, "spanel-in");
   if (!(opts && opts.keepScroll)) scrollTo({ top: 0, behavior: "instant" });
   if (SUBTAB === "follows") renderFollows();
   if (SUBTAB === "batch") renderBatchRow();

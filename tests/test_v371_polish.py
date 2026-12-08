@@ -143,7 +143,7 @@ def test_the_tab_swap_starts_immediately_and_lands_in_a_beat():
 def test_settings_subtabs_swap_with_a_transition():
     """The sub-tabs were the only navigation in the app with no transition;
     the abrupt cut read as a page jump."""
-    assert ".spanel-in .card > *" in CSS        # contents, not plates
+    assert ".spanel-in .card > :not(#jobs)" in CSS        # contents, not plates
     blk = _block("@keyframes contentIn")
     # v0.39.12: opacity-only — a transform here re-anchors the panel's fixed
     # transport for the length of the fade (the tabIn law, the audit found it)

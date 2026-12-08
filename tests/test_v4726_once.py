@@ -49,7 +49,7 @@ def test_both_switches_use_it():
 def test_the_fade_rule_itself_is_unchanged():
     """Only the class lifetime changed — the contents still dissolve in."""
     assert "@keyframes contentIn { from { opacity: 0; } }" in CSS
-    assert ".tab-in .card > *" in CSS
+    assert ".tab-in .card > :not(#jobs)" in CSS
 
 
 def test_a_wrapper_full_of_glass_is_never_animated():

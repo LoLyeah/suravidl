@@ -17,27 +17,26 @@ CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text()
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 
 
-# ---------- 1. the receipt folds, it does not swap ----------
-def test_the_receipt_folds_through_grid_rows():
-    assert "grid-template-rows: 0fr" in CSS, "collapsed: zero-height row"
-    assert "grid-template-rows: 1fr" in CSS, "open: full-height row"
-    assert ".jdetails { display: none; }" not in CSS, \
-        "a display swap cannot animate"
+# ---------- 1. the receipt opens cleanly without layout reflow ----------
+def test_the_receipt_opens_without_layout_reflow():
+    assert ".jdetails { display: none; }" in CSS
+    assert ".job.open .jdetails { display: block; margin-top: 9px; }" in CSS
+    assert "grid-template-rows" not in CSS[CSS.find(".jdetails"):CSS.find(".jdetails") + 500]
 
 
-def test_the_fold_is_a_transition_not_a_swap():
-    i = CSS.find(".jdetails {")
-    assert "transition" in CSS[i:i + 400]
-    assert "opacity" in CSS[i:i + 400]
-
-
-def test_the_inner_wrapper_makes_the_rows_shrinkable():
-    # grid-template-rows: 0fr only collapses if the row's children can
-    # shrink: overflow hidden + min-height 0 on the inner grid
-    i = CSS.find(".jdgrid")
+def test_the_fold_is_a_compositor_fade_not_a_layout_transition():
+    i = CSS.find(".job.open .jdetails .jdgrid")
     assert i != -1
-    assert "overflow: hidden" in CSS[i:i + 200]
-    assert "min-height: 0" in CSS[i:i + 200]
+    assert "animation: jdIn var(--t-fast) var(--e-out)" in CSS[i:i + 200]
+    jd = CSS[CSS.find("@keyframes jdIn"):]
+    jd = jd[:jd.index("}") + 1]
+    assert "opacity" in jd and "translateY" in jd
+
+
+def test_the_inner_wrapper_holds_the_receipt_grid():
+    i = CSS.find(".jdetails .jdgrid")
+    assert i != -1
+    assert "display: grid" in CSS[i:i + 200]
     assert '"jdgrid"' in APP          # the receipt rows are built inside it
 
 
