@@ -2909,6 +2909,13 @@ function renderOvCount() {
   const bar = $("armedBar");
   const txt = $("armedText");
   if (!n) {
+    // input + change fire back-to-back on a select/checkbox, and the second
+    // event used to wipe the label at 0 ms while the first fold was running
+    if (bar._clearT && !bar.classList.contains("armed-open")) {
+      const c = $("ovCount");
+      if (c) { c.classList.add("hidden"); c.textContent = ""; c.removeAttribute("title"); }
+      return;
+    }
     clearTimeout(bar._clearT);
     bar._clearT = 0;
     if (bar._clearEnd) {
@@ -4068,7 +4075,7 @@ function updateJobRow(row, j) {
       const fdet = fresh.querySelector(".jdetails");
       if (fdet) fdet.removeAttribute("aria-hidden");
     }
-    fresh.classList.add("swap");
+    markRowSwap(fresh);
     // the take lands: only on a real transition into "completed", never on a
     // first paint and never twice for the same job (a rebuild must not replay)
     if (j.status === "completed" && was && ACTIVE.has(was) && !LANDED.has(j.id)) {
@@ -4193,6 +4200,7 @@ function applyQueueFilter() {
   let shown = 0, hidden = 0, shownFiled = 0, shownFailed = 0;
   let leavingCount = 0;
   for (const row of box.querySelectorAll(".job")) {
+    if (row._deleting) continue;      // on its way out; the delete owns it
     const bucket = queueBucket(row.dataset.status || "");
     const job = byId.get(row.dataset.id);
     const searchOk = !words.length ||
@@ -4209,10 +4217,12 @@ function applyQueueFilter() {
       if (row.classList.contains("hidden") || row.classList.contains("leaving")) {
         row.classList.remove("hidden");
         row.classList.remove("leaving");
-        row.classList.add("swap");   // it returns: soft, like a rebuilt row
+        markRowSwap(row);            // it returns: soft, like a rebuilt row
       }
     } else if (!row.classList.contains("hidden") && !row.classList.contains("leaving")) {
-      if (leavingCount < 8 && motionMs(1) > 0) {
+      const spot = row.getBoundingClientRect();
+      const onScreen = spot.bottom > 0 && spot.top < window.innerHeight;
+      if (leavingCount < 8 && motionMs(1) > 0 && onScreen) {
         leavingCount += 1;
         // rows glide out, then hide — capped at 8 rows per pass so a 300-row
         // filter never promotes hundreds of glass layers at once
@@ -4348,21 +4358,44 @@ function markRowEnter(row) {
   const timer = setTimeout(clear, motionMs(260));
 }
 
+/** A rebuilt row fades back in once; the class must not stay on it, or it
+ *  outranks `.leaving` for good and the row freezes on the way out. */
+function markRowSwap(row) {
+  if (motionMs(1) === 0 || row._swapT) return;
+  row.classList.add("swap");
+  const clear = () => {
+    row.classList.remove("swap");
+    row._swapT = 0;
+  };
+  row._swapT = setTimeout(clear, motionMs(260));
+}
+
 function leaveRow(node, keepView) {
-  if (!node || node.classList.contains("leaving")) return;
-  node.classList.add("leaving");
+  if (!node || node._deleting) return;
+  node._deleting = true;             // a delete is not a filter fold
+  // take the row over from any filter fold in flight, or it would sit
+  // `.hidden` as a zombie until the next poll (audit 2, #2)
+  if (node._hideT) { clearTimeout(node._hideT); node._hideT = 0; }
+  if (node._hideEnd) {
+    node.removeEventListener("animationend", node._hideEnd);
+    node._hideEnd = null;
+  }
+  node.classList.remove("swap");     // the exit must own the animation
   const q = leaveRow._q || (leaveRow._q = []);
   const flush = () => {
     leaveRow._raf = 0;
     leaveRow._t = 0;
     const batch = q.splice(0);
+    leaveRow._anim = 0;              // a new frame gets a fresh animation budget
     if (!batch.length) return;
     let anchor = null;
+    const inBatch = new Set(batch.map((x) => x.node));
     const parent = batch.find((x) => x.node.parentElement)?.node.parentElement;
     if (parent && batch.some((x) => x.keepView)) {
       const vh = window.innerHeight;
       for (const r of parent.children) {
-        if (!r.classList.contains("job") || r.classList.contains("leaving")) continue;
+        if (!r.classList.contains("job") || r.classList.contains("leaving")
+            || r._deleting || inBatch.has(r)) continue;
         const b = r.getBoundingClientRect();
         if (b.bottom > 0 && b.top < vh) { anchor = { el: r, y: b.top }; break; }
       }
@@ -4385,10 +4418,23 @@ function leaveRow(node, keepView) {
       leaveRow._raf = requestAnimationFrame(flush);
     }
   };
-  node.addEventListener("animationend", (e) => {
-    if (e.target === node) drop();
-  });
-  setTimeout(drop, motionMs(400));
+  // animate what the reader can see, and at most 8 rows: a bulk delete of
+  // 250 cards is a removal, not 250 glass layers promoted at once
+  const box = node.getBoundingClientRect();
+  const onScreen = box.bottom > 0 && box.top < window.innerHeight;
+  const animated = motionMs(1) > 0 && onScreen
+    && (leaveRow._anim || 0) < 8;
+  if (animated) {
+    leaveRow._anim = (leaveRow._anim || 0) + 1;
+    node.classList.add("leaving");
+    node.addEventListener("animationend", (e) => {
+      if (e.target === node) drop();
+    });
+    setTimeout(drop, motionMs(400));
+  } else {
+    node.classList.add("hidden");
+    drop();                             // straight out, in the same batch
+  }
 }
 
 /* ---------- a finish that speaks (v0.37.0) ---------- */
@@ -4667,7 +4713,8 @@ async function refreshJobs() {
       for (const j of list) {
         const row = jobRow(j);
         row.dataset.id = j.id;
-        markRowEnter(row);
+        // first paint is not an arrival: 300 rows entering at once is a
+        // main-thread bill, not an animation (audit 2, #1)
         if (!firstFailed && (j.status === "error" || j.status === "interrupted")) firstFailed = row;
         if (!firstFiled && j.status === "completed") firstFiled = row;
         if (QUEUE_BUCKETS.error.includes(j.status)) failedN += 1;
@@ -4683,12 +4730,16 @@ async function refreshJobs() {
     } else {
       let prev = null;
       let firstFailed = null, firstFiled = null, failedN = 0;
+      let entered = 0;
       for (const j of list) {
         let row = existing.get(j.id);
         if (!row) {
           row = jobRow(j);
           row.dataset.id = j.id;
-          markRowEnter(row);
+          if (entered < 8) {           // a poll adds a few, never a hundred
+            markRowEnter(row);
+            entered += 1;
+          }
         } else {
           row = updateJobRow(row, j);
         }

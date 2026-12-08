@@ -85,8 +85,11 @@ def test_finding_4_theming_scoped_and_inside_no_preference():
     block = _block("@media (prefers-reduced-motion: no-preference)")
     for sel in ("html.theming body", "html.theming header", "html.theming .tabs",
                 "html.theming .card", "html.theming .modal", "html.theming .transport",
-                "html.theming .btn", "html.theming .bins"):
+                "html.theming .btn", "html.theming .swatch",
+                "html.theming .modal-foot", "html.theming .bin"):
         assert sel in block
+    # the aside has no paint of its own; the tiles do (audit 2, #6)
+    assert "html.theming .bins" not in block
     assert "var(--t-slow)" in block
     th = _fn("applyTheme")
     assert "motionMs(1) > 0" in th
@@ -189,3 +192,50 @@ def test_do_not_touch_choreography_is_preserved():
     assert ".overlay.closing" in CSS and ".overlay.closing .modal" in CSS
     assert ".tab .tab-lbl::after" in CSS and ".badge.badge-in" in CSS
     assert "transform: scale(.97)" in CSS and "transform: scale(.97)" in POPUP_CSS
+
+
+# --- second audit (2026-12-09): the fix pass's own regressions -------------
+
+def test_no_entrance_storm_on_first_paint():
+    """300 rows must not each get an entrance class and a timer on boot."""
+    seg = _fn("refreshJobs")
+    assert seg.count("markRowEnter(") == 1, "only the incremental branch enters"
+    assert "entered < 8" in seg, "a poll adds a few, never a hundred"
+
+
+def test_a_delete_owns_its_row_and_takes_it_from_the_filter():
+    seg = _fn("leaveRow")
+    assert "node._deleting = true" in seg
+    assert "clearTimeout(node._hideT)" in seg, "a filter fold must not win"
+    assert 'classList.remove("swap")' in seg
+    assert "onScreen" in seg and "(leaveRow._anim || 0) < 8" in seg, \
+        "animate what is visible, and at most eight"
+    assert "inBatch" in seg, "the scroll anchor must not be a row in the batch"
+
+
+def test_the_filter_skips_rows_a_delete_owns():
+    seg = _fn("applyQueueFilter")
+    assert "if (row._deleting) continue;" in seg
+    assert "spot.top < window.innerHeight" in seg, "only visible rows animate out"
+
+
+def test_the_exit_animation_wins_over_the_swap():
+    swap = CSS.index(".swap { animation: swapIn")
+    leave = CSS.index(".leaving { animation: leave")
+    assert swap < leave, "equal specificity: .leaving must be declared last"
+    seg = _fn("markRowSwap")
+    assert "setTimeout(clear" in seg and 'remove("swap")' in seg
+
+
+def test_the_armed_label_survives_a_second_event_of_the_same_turn():
+    seg = _fn("renderOvCount")
+    assert "bar._clearT && !bar.classList.contains" in seg
+
+
+def test_the_landed_busy_pulse_is_visible():
+    assert ".send.busy:disabled" in POPUP_CSS and "opacity: 1" in POPUP_CSS
+
+
+def test_the_scope_strip_keeps_its_frost_on_sub_tab_arrival():
+    block = CSS[CSS.index(".tab-in > "):CSS.index(".spanel-in .card")]
+    assert ":not(.scopes)" in block

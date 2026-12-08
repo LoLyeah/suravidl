@@ -532,7 +532,7 @@ header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: .2px; 
 .tab-in > :not(.card):not(.transport):not(.bins):not(.subpanel),
 .tab-in > .subpanel > :not(.card):not(.transport),
 .tab-in .card > :not(#jobs),
-.spanel-in > :not(.card):not(.transport),
+.spanel-in > :not(.card):not(.transport):not(.scopes),
 .spanel-in .card > :not(#jobs) {
   animation: contentIn var(--t-fast) var(--e-out) none;
 }
@@ -1954,18 +1954,23 @@ footer .linkbtn { color: var(--accent-ink); }
   html.theming .modal,
   html.theming .transport,
   html.theming .btn,
-  html.theming .bins {
+  html.theming .swatch,
+  html.theming .modal-foot,
+  html.theming .bin,
+  html.theming input,
+  html.theming select {
     transition: background-color var(--t-slow) var(--e-out), color var(--t-slow) var(--e-out),
                 border-color var(--t-slow) var(--e-out);
   }
 }
 
-/* a row that is being removed leaves the way a toast leaves — down and out */
-.leaving { animation: leave var(--t-base) var(--e-in) both; pointer-events: none; }
-@keyframes leave { to { opacity: 0; transform: translateY(8px); } }
 /* a row whose content was replaced: fade back in WITHOUT moving it */
 .swap { animation: swapIn var(--t-base) var(--e-out) both; }
 @keyframes swapIn { from { opacity: .55; } }
+/* a row that is being removed leaves the way a toast leaves — down and out.
+   declared AFTER .swap: equal specificity, so the exit must be the last word */
+.leaving { animation: leave var(--t-base) var(--e-in) both; pointer-events: none; }
+@keyframes leave { to { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- the take lands (v0.49.0) -------------------------------------
    A finishing job rebuilds its row, so the progress groove cannot settle —

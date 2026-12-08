@@ -142,7 +142,7 @@ def test_the_filter_glides_rows_out_and_reverses():
     assert 'classList.add("leaving")' in seg
     assert "row._hideT" in seg and "motionMs(280)" in seg
     assert 'classList.add("hidden")' in seg
-    assert 'classList.add("swap")' in seg, "a returning row arrives softly"
+    assert "markRowSwap(row)" in seg, "a returning row arrives softly"
     assert "const matches = QFILTER" in seg, "the flip-back re-checks the filter"
     assert 'classList.toggle("hidden", !show)' not in seg, \
         "the instant toggle WAS the finding"
