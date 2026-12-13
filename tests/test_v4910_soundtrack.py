@@ -35,7 +35,7 @@ def test_the_job_door_carries_the_paired_track():
 
 
 def test_the_join_says_what_it_could_not_do():
-    src = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text()
+    src = (ROOT / "src" / "suravidl_engine" / "job_rescue.py").read_text()
     assert "downloaded without sound" in src
     # the app can fetch ffmpeg itself, so the note points there
     assert "Settings can fetch it" in src

@@ -5,6 +5,8 @@ from collections import OrderedDict
 import threading
 from urllib.parse import urlsplit
 
+from .ytdlp_adapter import iter_named_extractors
+
 _SKIP_IES = frozenset({"generic", "DRM"})
 _CACHE_MAX = 2000
 
@@ -16,12 +18,7 @@ _cache: OrderedDict[str, str | None] = OrderedDict()
 def _get_extractors() -> tuple:
     global _extractors
     if _extractors is None:
-        import yt_dlp.extractor
-
-        _extractors = tuple(
-            ie for ie in yt_dlp.extractor.gen_extractors()
-            if getattr(ie, "IE_NAME", None) not in _SKIP_IES
-        )
+        _extractors = iter_named_extractors(_SKIP_IES)
     return _extractors
 
 

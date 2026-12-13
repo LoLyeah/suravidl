@@ -35,7 +35,12 @@ def main() -> None:
 def __getattr__(name: str):
     if name.startswith("__") and name.endswith("__"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from . import desktop_shell
+    try:
+        from . import desktop_shell
+    except ImportError:
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}"
+        ) from None
 
     return getattr(desktop_shell, name)
 

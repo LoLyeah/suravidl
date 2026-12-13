@@ -80,7 +80,9 @@ def test_an_old_database_heals_on_boot(tmp_path, monkeypatch):
 
 
 def test_the_alignment_can_never_be_gated_away_again():
-    src = (Path(jobs_mod.__file__)).read_text(encoding="utf-8")
+    from suravidl_engine import job_store
+
+    src = (Path(job_store.__file__)).read_text(encoding="utf-8")
     assert "SCHEMA_VERSION = 2" in src
     # the replaced_by guard exists and sits OUTSIDE the version gate:
     # everything after the first `if version < SCHEMA_VERSION:` is only the

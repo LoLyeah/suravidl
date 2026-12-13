@@ -205,17 +205,21 @@ def resolve_auto(site: str = "facebook.com") -> str:
 
 def parse_browser(value: str):
     """'chrome' / 'firefox:Profile 2' / 'auto' -> yt-dlp cookiesfrombrowser tuple."""
-    from yt_dlp.cookies import SUPPORTED_BROWSERS, _parse_browser_specification
+    from .ytdlp_adapter import (
+        parse_browser_cookies_spec,
+        supported_cookie_browsers,
+    )
 
     spec = value.strip()
     if spec.lower() == "auto":
         spec = resolve_auto()
     browser, _, profile = spec.partition(":")
     browser = browser.strip().lower()
-    if browser not in SUPPORTED_BROWSERS:
-        known = ", ".join(sorted(SUPPORTED_BROWSERS))
+    supported = supported_cookie_browsers()
+    if browser not in supported:
+        known = ", ".join(sorted(supported))
         raise ValueError(f"unsupported browser {browser!r} (known: {known})")
-    return _parse_browser_specification(browser, profile.strip() or None, None, None)
+    return parse_browser_cookies_spec(browser, profile.strip() or None)
 
 
 

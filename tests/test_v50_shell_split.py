@@ -73,7 +73,9 @@ def test_main_succeeds_when_desktop_shell_is_absent_like_android(tmp_path):
         "import suravidl_engine.__main__ as m; "
         "from suravidl_engine.__main__ import start_server, self_test; "
         "assert m.start_server is start_server; "
-        "assert m.self_test is self_test"
+        "assert m.self_test is self_test; "
+        "assert not hasattr(m, 'nonexistent_attr_abc'); "
+        "assert getattr(m, 'nonexistent_attr_abc', 'fallback') == 'fallback'"
     )
     res = subprocess.run(
         [sys.executable, "-c", code],

@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
+SRC = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(encoding="utf-8")
 CLS = SRC[SRC.index("class StreamCopyFixPP"):SRC.index("def _attach_stream_copy_fix")]
 
 sys.path.insert(0, str(ROOT / "src"))

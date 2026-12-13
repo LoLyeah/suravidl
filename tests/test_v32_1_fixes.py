@@ -320,7 +320,10 @@ def test_the_run_records_subtitles_under_their_final_names(tmp_path):
 
 
 def test_both_run_branches_capture_subtitle_files():
-    src = (ROOT / "src/suravidl_engine/jobs.py").read_text()
+    src = (
+        (ROOT / "src/suravidl_engine/job_intents.py").read_text()
+        + (ROOT / "src/suravidl_engine/job_runner.py").read_text()
+    )
     assert src.count("_subtitle_files(") >= 3, "helper + both run branches"
     assert "_subtitle_files(info)" in src
     assert "_subtitle_files(e)" in src

@@ -95,11 +95,9 @@ def impersonate_available() -> bool:
     # a module that yt-dlp refuses (it caps supported curl_cffi versions) is
     # not a working backend: the download would fail at impersonation time
     # (2026-10-26: curl_cffi 0.17.0 with yt-dlp 2026.10.21)
-    try:
-        import yt_dlp.networking._curlcffi  # noqa: F401
-    except Exception:  # noqa: BLE001 - the import IS the compatibility check
-        return False
-    return True
+    from .ytdlp_adapter import curlcffi_supported
+
+    return curlcffi_supported()
 
 
 def _curl_targets() -> list[str]:
@@ -352,9 +350,9 @@ def curated_settings_opts(settings: dict) -> dict:
                 "impersonate is set but this build has no curl_cffi — "
                 "impersonation ships with the desktop builds; install "
                 "curl_cffi or turn impersonate off in Settings → Authentication")
-        from yt_dlp.networking.impersonate import ImpersonateTarget
+        from .ytdlp_adapter import impersonate_target
 
-        opts["impersonate"] = ImpersonateTarget(resolve_impersonate(target))
+        opts["impersonate"] = impersonate_target(resolve_impersonate(target))
     return opts
 
 

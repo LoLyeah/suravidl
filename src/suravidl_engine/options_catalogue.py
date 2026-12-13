@@ -1,11 +1,12 @@
 """yt-dlp's real option surface, generated from the installed parser.
 
-Never hand-maintained: the catalogue is built from ``create_parser()`` so it
-is complete by construction and cannot drift from the installed version.
+Never hand-maintained: the catalogue is built via ``iter_cli_options()``
+in ``ytdlp_adapter`` so it is complete by construction and cannot drift from
+the installed version.
 """
 from __future__ import annotations
 
-from yt_dlp.options import create_parser
+from .ytdlp_adapter import iter_cli_options
 
 # yt-dlp marks switches it no longer wants to advertise with this sentinel
 # (deprecated flags: --call-home, --include-ads, --write-annotations, …).
@@ -20,27 +21,10 @@ def build_catalogue() -> list[dict]:
     global _CATALOGUE_CACHE
     if _CATALOGUE_CACHE is not None:
         return _CATALOGUE_CACHE
-    parser = create_parser()
-    groups = [("General", parser)]
-    groups += [(g.title or "Other", g) for g in parser.option_groups]
-
-    entries: list[dict] = []
-    for title, group in groups:
-        for opt in list(getattr(group, "option_list", None) or []):
-            longs = [s for s in opt._long_opts if s.startswith("--")]
-            if not longs:
-                continue
-            help_text = " ".join((opt.help or "").split())
-            if help_text == _HELP_HIDDEN:
-                continue
-            entries.append({
-                "group": title,
-                "name": longs[0],
-                "flags": sorted(set(opt._long_opts) | set(opt._short_opts)),
-                "metavar": opt.metavar,
-                "takes_value": bool(opt.takes_value()),
-                "help": help_text,
-            })
+    entries = [
+        entry for entry in iter_cli_options()
+        if entry["help"] != _HELP_HIDDEN
+    ]
     entries.sort(key=lambda e: (e["group"], e["name"]))
     _CATALOGUE_CACHE = entries
     return entries

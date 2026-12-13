@@ -39,7 +39,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
 JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text(encoding="utf-8")
+JOB_RUNNER = (ROOT / "src" / "suravidl_engine" / "job_runner.py").read_text(
+    encoding="utf-8")
+JOB_RESCUE = (ROOT / "src" / "suravidl_engine" / "job_rescue.py").read_text(
+    encoding="utf-8")
 EXTRACT = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(
+    encoding="utf-8")
+ADAPTER = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(
     encoding="utf-8")
 HTML = (ROOT / "src" / "suravidl_engine" / "web" / "index.html").read_text(
     encoding="utf-8")
@@ -63,7 +69,7 @@ def test_the_default_name_wears_the_id():
     o = download_opts.build_download_opts(dict(DEFAULTS), "/dl")
     assert o["outtmpl"] == str(Path("/dl") / NEW)
     # the job-scoped fallback template (no settings wired) agrees
-    assert 'str(target_dir / "%(title).100B [%(id)s].%(ext)s")' in JOBS
+    assert 'str(target_dir / "%(title).100B [%(id)s].%(ext)s")' in JOB_RUNNER
     assert 'placeholder="%(title).100B [%(id)s].%(ext)s"' in HTML
 
 
@@ -198,8 +204,8 @@ def test_a_pp_notice_reaches_the_shared_channel():
     assert info["__sv_notices"] == ["hello"], "and the in-dict road stays"
     # jobs plants the list and reads it (the returned info is a copy's
     # original — see the module docstring)
-    assert 'opts["__sv_notices_out"] = []' in JOBS
-    assert 'opts.get("__sv_notices_out")' in JOBS
+    assert 'opts["__sv_notices_out"] = []' in JOB_RUNNER
+    assert 'opts.get("__sv_notices_out")' in JOB_RUNNER
 
 
 # -- end to end: the same rig the field report needs ------------------------
@@ -287,12 +293,14 @@ def test_the_default_template_needs_no_guards_at_all(tmp_path, namesake_rig):
 # -- wiring and the release itself ------------------------------------------
 
 def test_the_guards_are_wired():
+    assert "def escape_namesake(" in JOB_RESCUE
     assert "def _escape_namesake(" in JOBS
-    assert "self._escape_namesake(" in JOBS
-    assert 'opts["__sv_path_owner"] = self._path_belongs_to' in JOBS
-    assert "class SafeRemuxPP" in EXTRACT
-    assert "_guard_remux_overwrites(ydl)" in EXTRACT
-    assert "_deliver_notice(" in EXTRACT
+    assert "mgr._escape_namesake(" in JOB_RUNNER
+    assert 'opts["__sv_path_owner"] = mgr._path_belongs_to' in JOB_RUNNER
+    assert "class SafeRemuxPP" in ADAPTER
+    assert "_guard_remux_overwrites(ydl)" in ADAPTER.split("def install_download_hooks")[1]
+    assert "install_download_hooks(ydl)" in EXTRACT
+    assert "_deliver_notice(" in ADAPTER
 
 
 def test_whatsnew_opens_with_this_release():

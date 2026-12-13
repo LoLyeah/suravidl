@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from suravidl_engine.extract import StreamCopyFixPP  # noqa: E402
 
-SRC = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
+SRC = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(encoding="utf-8")
 FFMPEG = shutil.which("ffmpeg") or "/usr/bin/ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "/usr/bin/ffprobe"
 

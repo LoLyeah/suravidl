@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
 EXTRACT = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(
     encoding="utf-8")
+ADAPTER = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(
+    encoding="utf-8")
 JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text(
     encoding="utf-8")
 
@@ -100,11 +102,12 @@ def test_the_owner_check_knows_the_short_form(tmp_path):
 
 
 def test_the_nickname_is_wired():
-    assert "class ShortIdPP" in EXTRACT
-    assert "_attach_short_id(ydl)" in EXTRACT
-    assert "info[\"id\"] = short_id(info[\"id\"])" in EXTRACT
+    assert "class ShortIdPP" in ADAPTER
+    assert "_attach_short_id(ydl)" in ADAPTER.split("def install_download_hooks")[1]
+    assert "install_download_hooks(ydl)" in EXTRACT
+    assert "info[\"id\"] = short_id(info[\"id\"])" in ADAPTER
     assert "short_id(vid)" in JOBS
-    assert "short_id(vid)" in EXTRACT          # the remux guard's suffix
+    assert "short_id(vid)" in ADAPTER          # the remux guard's suffix
 
 
 # -- end to end: the field name, on the real flow ---------------------------

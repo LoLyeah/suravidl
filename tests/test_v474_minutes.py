@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_every_job_keeps_ytdlps_trail():
     """The Log card must be able to explain a postprocessing death without
     the user having to find a toggle first (2026-10-18 field report)."""
-    jobs = (ROOT / "src/suravidl_engine/jobs.py").read_text()
+    jobs = (ROOT / "src/suravidl_engine/job_runner.py").read_text()
     assert "from . import logcap" in jobs
     assert 'opts["verbose"] = True' in jobs
     assert 'opts["logger"] = logcap.logger()' in jobs

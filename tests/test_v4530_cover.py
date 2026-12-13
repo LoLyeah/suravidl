@@ -48,6 +48,10 @@ def test_the_old_raw_text_maps_honestly(tmp_path):
         encoding="utf-8")
     assert "unable to embed using" in app.lower()
     assert "the video itself is fine" in app
+    adapter = (root / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(
+        encoding="utf-8")
     src = (root / "src" / "suravidl_engine" / "extract.py").read_text(
         encoding="utf-8")
-    assert "_install_safe_thumbnail_embed(ydl)" in src, "the swap must be wired"
+    assert "_install_safe_thumbnail_embed(ydl)" in adapter.split("def install_download_hooks")[1], \
+        "the swap must be wired"
+    assert "install_download_hooks(ydl)" in src, "the swap must be wired"

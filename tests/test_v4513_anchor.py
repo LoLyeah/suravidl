@@ -73,7 +73,7 @@ def test_the_pin_comment_names_the_report():
 
 # ---- second half: the merge fix, completed (the "finished" hook) ----
 
-SRC = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
+SRC = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(encoding="utf-8")
 
 
 def test_the_finished_hook_cleans_before_any_pass():

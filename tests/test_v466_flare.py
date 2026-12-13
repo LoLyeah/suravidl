@@ -15,7 +15,7 @@ APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text(
     encoding="utf-8")
 CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text(
     encoding="utf-8")
-JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text(
+JOBS = (ROOT / "src" / "suravidl_engine" / "job_runner.py").read_text(
     encoding="utf-8")
 NLBRACE = "\n}"
 

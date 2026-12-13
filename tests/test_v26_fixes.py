@@ -231,12 +231,18 @@ def test_probe_and_download_both_go_through_the_retrying_extractor():
     assert "from .extract import extract_info" in PROBE_SRC
     assert "extract_info(opts, url, download=False)" in PROBE_SRC
     assert "from .extract import extract_info" in JOBS_SRC
-    assert ('extract_info(opts, run_url, download=True, retry_refresh=True)'
-            in JOBS_SRC)
+    assert "extract_fn=extract_info" in JOBS_SRC.split("def _execute(")[1]
+    runner_src = (ENGINE / "job_runner.py").read_text()
+    assert ('extract_fn(opts, run_url, download=True, retry_refresh=True)'
+            in runner_src)
     assert "with yt_dlp.YoutubeDL(" not in PROBE_SRC, \
         "no direct extraction outside the retrying wrapper (probe)"
-    seg = JOBS_SRC.split("with yt_dlp.YoutubeDL(")
-    assert len(seg) == 1, "no direct extraction outside the retrying wrapper (jobs)"
+    for mod_name in ("jobs.py", "job_store.py", "job_intents.py",
+                     "job_files.py", "job_rescue.py", "job_runner.py"):
+        seg = (ENGINE / mod_name).read_text().split("with yt_dlp.YoutubeDL(")
+        assert len(seg) == 1, (
+            f"no direct extraction outside the retrying wrapper ({mod_name})"
+        )
 
 
 def test_a_tiktok_refusal_comes_back_with_a_next_step():

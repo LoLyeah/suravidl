@@ -15,7 +15,7 @@ from suravidl_engine import cut, download_opts as do
 from suravidl_engine import jobs
 
 ROOT = Path(__file__).resolve().parents[1]
-JOBS_SRC = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text()
+JOBS_SRC = (ROOT / "src" / "suravidl_engine" / "job_runner.py").read_text()
 
 
 def test_with_ffmpeg_the_best_quality_stays(monkeypatch):

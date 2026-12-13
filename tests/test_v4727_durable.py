@@ -18,7 +18,6 @@ from suravidl_engine.jobs import JobManager
 from suravidl_engine.whatsnew import ENTRIES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text()
 
 
 def test_the_notes_still_carry_this_release():
@@ -79,8 +78,11 @@ def test_a_manager_opened_right_after_the_end_state_reads_the_same(tmp_path):
 
 def test_every_terminal_transition_goes_through_the_helper():
     """No terminal status may be assigned to the shared dict directly."""
-    for line in JOBS.splitlines():
-        stripped = line.strip()
-        for terminal in ('"completed"', '"error"', '"cancelled"'):
-            if stripped.startswith('job["status"] = ' + terminal):
-                assert False, "terminal status must go through _publish_terminal: " + stripped
+    engine = ROOT / "src" / "suravidl_engine"
+    for name in ("jobs.py", "job_store.py", "job_intents.py",
+                 "job_files.py", "job_rescue.py", "job_runner.py"):
+        for line in (engine / name).read_text().splitlines():
+            stripped = line.strip()
+            for terminal in ('"completed"', '"error"', '"cancelled"'):
+                if stripped.startswith('job["status"] = ' + terminal):
+                    assert False, "terminal status must go through _publish_terminal: " + stripped

@@ -14,7 +14,7 @@ from suravidl_engine.whatsnew import ENTRIES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
-JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text()
+JOBS = (ROOT / "src" / "suravidl_engine" / "job_runner.py").read_text()
 
 
 def test_the_notes_still_carry_this_release():

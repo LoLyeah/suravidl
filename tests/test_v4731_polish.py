@@ -22,7 +22,7 @@ from suravidl_engine.whatsnew import ENTRIES
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 HTML = (ROOT / "src" / "suravidl_engine" / "web" / "index.html").read_text()
-JOBS_SRC = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text()
+JOBS_SRC = (ROOT / "src" / "suravidl_engine" / "job_files.py").read_text()
 
 
 def test_the_notes_still_carry_this_release():
@@ -56,10 +56,10 @@ def test_a_settled_size_is_not_stat_ed_on_every_poll(tmp_path, monkeypatch):
 
 def test_a_split_keeps_its_sidecars(tmp_path):
     assert "SIDECAR_SUFFIXES" in JOBS_SRC
-    body = JOBS_SRC[JOBS_SRC.index("def _apply_finish_meta"):]
-    body = body[:body.index("def _retitle")]
+    body = JOBS_SRC[JOBS_SRC.index("def apply_finish_meta"):]
+    body = body[:body.index("def retitle")]
     assert "SIDECAR_SUFFIXES" in body, "sidecars are dropped from job.files on split"
-    assert '"-map", "0"' in JOBS_SRC.split("def _split_chapters")[1]
+    assert '"-map", "0"' in JOBS_SRC.split("def split_chapters")[1]
 
 
 def test_cancelled_is_not_running():

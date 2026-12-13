@@ -47,7 +47,8 @@ def test_the_stream_picker_drops_only_the_unusable():
 
 
 def test_the_fixer_rides_the_download_path():
-    src = (SRC / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
+    src = (SRC / "suravidl_engine" / "ytdlp_adapter.py").read_text(encoding="utf-8")
+    extract_src = (SRC / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
     assert "class StreamCopyFixPP(FFmpegPostProcessor):" in src
     i = src.index("def _attach_stream_copy_fix")
     # v0.45.13 grew the attach (the finished-download hook) — the window
@@ -55,7 +56,9 @@ def test_the_fixer_rides_the_download_path():
     seg = src[i:i + 2300]
     assert 'when="post_process"' in seg
     assert "chain.insert(0, pp)" in seg, "the metadata pass must meet it first"
-    assert "_attach_stream_copy_fix(ydl)" in src.split("def extract_info")[1], \
+    assert "_attach_stream_copy_fix(ydl)" in src.split("def install_download_hooks")[1], \
+        "attached on the download path"
+    assert "install_download_hooks(ydl)" in extract_src.split("def extract_info")[1], \
         "attached on the download path"
 
 

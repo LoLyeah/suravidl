@@ -31,7 +31,7 @@ dumps (probed: each stream prints once); language-tag-before-pid order;
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "src" / "suravidl_engine" / "extract.py").read_text(encoding="utf-8")
+SRC = (ROOT / "src" / "suravidl_engine" / "ytdlp_adapter.py").read_text(encoding="utf-8")
 CLS = SRC[SRC.index("class StreamCopyFixPP"):SRC.index("def _attach_stream_copy_fix")]
 
 
@@ -78,6 +78,9 @@ def test_audio_flags_catch_zero_hz_too():
 # ---- audit B (engine sweep) — confirmed findings ----
 
 JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text(encoding="utf-8")
+JOB_FILES = (ROOT / "src" / "suravidl_engine" / "job_files.py").read_text(encoding="utf-8")
+JOB_STORE = (ROOT / "src" / "suravidl_engine" / "job_store.py").read_text(encoding="utf-8")
+JOB_RUNNER = (ROOT / "src" / "suravidl_engine" / "job_runner.py").read_text(encoding="utf-8")
 UPD = (ROOT / "src" / "suravidl_engine" / "updater.py").read_text(encoding="utf-8")
 LOG = (ROOT / "src" / "suravidl_engine" / "logcap.py").read_text(encoding="utf-8")
 MAIN = (ROOT / "src" / "suravidl_engine" / "server.py").read_text(encoding="utf-8")
@@ -85,8 +88,8 @@ MAIN = (ROOT / "src" / "suravidl_engine" / "server.py").read_text(encoding="utf-
 
 def test_no_bare_json_in_the_sidecar_list():
     # deleting a job must not take a user's document named like the media
-    i = JOBS.index("SIDECAR_SUFFIXES = (")
-    seg = JOBS[i:i + 400]
+    i = JOB_FILES.index("SIDECAR_SUFFIXES = (")
+    seg = JOB_FILES[i:i + 400]
     assert '".info.json"' in seg and '".live_chat.json"' in seg
     assert '", ".json"' not in seg and '(".json"' not in seg
 
@@ -98,11 +101,11 @@ def test_one_paused_row_has_one_successor():
     assert 'live_src.get("replaced_by")' in JOBS
     assert 'live_src.get("_requeue_claim")' in JOBS
     assert 'live["replaced_by"] = job["id"]' in JOBS
-    assert "replaced_by=excluded.replaced_by" in JOBS, "persisted"
+    assert "replaced_by=excluded.replaced_by" in JOB_STORE, "persisted"
 
 
 def test_the_jobs_own_folder_wins_at_execution():
-    assert 'target_dir = Path(job.get("download_dir") or self.download_dir)' in JOBS
+    assert 'target_dir = Path(job.get("download_dir") or mgr.download_dir)' in JOB_RUNNER
     assert 'download_dir=src.get("download_dir"),' in JOBS
 
 
@@ -118,7 +121,7 @@ def test_an_edit_can_clear_overrides():
 
 
 def test_a_dead_playlist_is_not_a_success():
-    assert "the playlist produced no downloads" in JOBS
+    assert "the playlist produced no downloads" in JOB_RUNNER
 
 
 def test_a_live_worker_blocks_delete():
