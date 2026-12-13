@@ -331,7 +331,7 @@ def test_batch_rides_per_link_headers(tmp_path, monkeypatch, server):
 # -- [E8] sensitive files are born 0600, not chmodded later -----------------
 
 def test_the_token_is_born_owner_only(tmp_path, monkeypatch):
-    from suravidl_engine import __main__ as m
+    from suravidl_engine import server as m
 
     monkeypatch.setattr(m, "token_path", lambda: tmp_path / "token")
     monkeypatch.setattr(os, "chmod", lambda *a, **k: None)   # no second chance

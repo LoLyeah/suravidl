@@ -196,7 +196,7 @@ def test_the_desktop_opens_the_page_with_its_key():
     """Every open site carries `?k=` (the param Android has always used);
     the badge poller keeps the bare url — it appends /jobs and never needs
     the page."""
-    src = (SRC / "__main__.py").read_text(encoding="utf-8")
+    src = (SRC / "desktop_shell.py").read_text(encoding="utf-8")
     assert 'browse_url = f"{url}?k={page_key}"' in src
     assert "webbrowser.open(browse_url)" in src
     assert "_try_tray(browse_url" in src

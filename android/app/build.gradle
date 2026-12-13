@@ -13,6 +13,7 @@ def stageAndroidEngine = tasks.register('stageAndroidEngine', Sync) {
     from('../../src') {
         include 'suravidl_engine/**'
         exclude 'suravidl_engine/tools.py'
+        exclude 'suravidl_engine/desktop_shell.py'
         // a stray tools.cpython-*.pyc (a local test run leaves one) would
         // smuggle the module straight back in
         exclude 'suravidl_engine/__pycache__/**'

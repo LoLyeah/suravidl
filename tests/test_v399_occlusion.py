@@ -18,7 +18,7 @@ The probe also caught two of our own bugs on the way:
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 

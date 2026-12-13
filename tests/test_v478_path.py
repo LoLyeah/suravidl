@@ -11,10 +11,10 @@ records the path it tried and the PATH it had.
 import base64
 from pathlib import Path
 
-from suravidl_engine import __main__ as shell
+from suravidl_engine import desktop_shell as shell
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+SRC = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 
 
 def test_an_existing_system_powershell_wins(monkeypatch, tmp_path):

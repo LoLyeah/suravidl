@@ -104,7 +104,7 @@ def test_the_relaunch_is_hardened_and_leaves_a_trace():
 
 
 def test_the_app_leaves_deliberately_when_the_window_is_gone():
-    src = (SRC / "__main__.py").read_text()
+    src = (SRC / "desktop_shell.py").read_text()
     assert "os._exit(0)" in src, \
         "after the update destroys the window, a lingering process must \n" \
         "leave on its own — the swap waits on exactly that pid"
@@ -171,7 +171,7 @@ def test_translocated_and_read_only_copies_get_words(tmp_path):
 
 
 def test_the_action_takes_the_macos_path():
-    src = (SRC / "__main__.py").read_text()
+    src = (SRC / "desktop_shell.py").read_text()
     acts = src.split("def _make_apply_update_action", 1)[1] \
               .split("\n    return _apply_update", 1)[0]
     assert 'sys.platform == "darwin"' in acts

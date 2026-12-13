@@ -17,12 +17,12 @@ healthy. Working as designed; no change.
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
-from suravidl_engine import __main__ as engine_main
+from suravidl_engine import desktop_shell as engine_main
 
 
 # ---------- fixtures ---------------------------------------------------------

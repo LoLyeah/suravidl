@@ -14,7 +14,7 @@ from pathlib import Path
 from suravidl_engine.__main__ import _windows_apply_command
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 
 
 def _script(argv):
@@ -68,7 +68,7 @@ def test_the_chain_spawn_is_not_detached():
     by side): DETACHED_PROCESS PowerShell starts, exits 0, and executes
     NOTHING — that was the genuine "Restart & Install only quits" bug.
     CREATE_NO_WINDOW alone runs the chain and still outlives the app."""
-    src = (ROOT / "src/suravidl_engine/__main__.py").read_text(encoding="utf-8")
+    src = (ROOT / "src/suravidl_engine/desktop_shell.py").read_text(encoding="utf-8")
     i = src.index("cmd = _windows_apply_command(staged")
     seg = src[i:i + 1200]
     assert "creationflags=_CREATE_NO_WINDOW" in seg

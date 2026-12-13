@@ -371,5 +371,5 @@ def test_the_applier_honestly_refuses_outside_windows(tmp_path):
 
 def test_the_desktop_actions_carry_the_applier():
     src = (Path(__file__).resolve().parents[1]
-           / "src/suravidl_engine/__main__.py").read_text()
+           / "src/suravidl_engine/desktop_shell.py").read_text()
     assert '"apply_update": _make_apply_update_action(window)' in src

@@ -24,7 +24,7 @@ from suravidl_engine import whatsnew
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "suravidl_engine"
 SWAP = SRC / "macos_swap.sh"
-MAIN = (SRC / "__main__.py").read_text()
+MAIN = (SRC / "desktop_shell.py").read_text()
 
 
 # --- the script side: the knock ---------------------------------------------

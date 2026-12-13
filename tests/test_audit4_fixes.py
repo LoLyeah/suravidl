@@ -337,7 +337,7 @@ def test_the_desktop_folder_picker_exists_end_to_end():
     assert "can_pick_folder" in API
     assert 'id="browseDir"' in HTML
     assert "/app/pick-folder" in APP
-    assert "_pick_folder" in (SRC / "__main__.py").read_text(encoding="utf-8")
+    assert "_pick_folder" in (SRC / "desktop_shell.py").read_text(encoding="utf-8")
 
 
 def test_pick_folder_endpoint(tmp_path):

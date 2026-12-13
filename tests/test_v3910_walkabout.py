@@ -14,7 +14,7 @@ classes it saw so a miss is diagnosable from one paste.
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 WHATSNEW = (ROOT / "src" / "suravidl_engine" / "whatsnew.py").read_text()
 
 

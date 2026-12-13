@@ -10,10 +10,10 @@ installing must never boot the engine.
 import sys
 from pathlib import Path
 
-from suravidl_engine import __main__ as shell
+from suravidl_engine import desktop_shell as shell
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 
 
 def test_the_desktop_entry_points_home():

@@ -32,7 +32,8 @@ ROOT = Path(__file__).parent.parent
 ENGINE = ROOT / "src" / "suravidl_engine"
 APPJS = (ENGINE / "web" / "app.js").read_text()
 HTML = (ENGINE / "web" / "index.html").read_text()
-MAINPY = (ENGINE / "__main__.py").read_text()
+SERVERPY = (ENGINE / "server.py").read_text()
+SHELLPY = (ENGINE / "desktop_shell.py").read_text()
 SPEC = (ROOT / "suravidl.spec").read_text()
 AUTH = {"Authorization": "Bearer t"}
 
@@ -472,22 +473,22 @@ def test_the_ytdlp_card_can_show_a_stage_waiting_for_restart():
 # -- the entry points: activate before anything imports yt_dlp ----------------
 
 def test_start_server_activates_the_shadow_before_any_yt_dlp_import():
-    i = MAINPY.index("def start_server")
+    i = SERVERPY.index("def start_server")
     # a window, not a fixed size: the body grew (trust setup, v0.47.19) and
     # the assertion is about ORDER, not about how much code sits above it
-    seg = MAINPY[i:i + 3000]
+    seg = SERVERPY[i:i + 3000]
     assert "ytdlp_update" in seg and "activate_safe(" in seg
     # must run before the sweep — importing updater imports yt_dlp
     assert seg.index("activate_safe(") < seg.index("sweep_stale_downloads")
 
 
 def test_main_activates_right_after_the_arguments_parse():
-    i = MAINPY.index("def main()")
-    j = MAINPY.index("args = p.parse_args()", i)
-    seg = MAINPY[j:j + 900]
+    i = SHELLPY.index("def main()")
+    j = SHELLPY.index("args = p.parse_args()", i)
+    seg = SHELLPY[j:j + 900]
     assert "activate_safe(" in seg
-    k = MAINPY.index("activate_safe(", j)
-    assert k < MAINPY.index("start_server(", j)
+    k = SHELLPY.index("activate_safe(", j)
+    assert k < SHELLPY.index("start_server(", j)
 
 
 def test_the_spec_keeps_ytdlp_metadata_for_the_stale_stage_check():

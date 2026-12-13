@@ -23,7 +23,7 @@ def test_the_windows_binary_is_a_gui_app_on_purpose():
 
 
 def test_every_spawned_child_gets_the_no_console_flag():
-    from suravidl_engine import __main__ as entry
+    from suravidl_engine import server as entry
 
     seen = {}
 
@@ -37,7 +37,7 @@ def test_every_spawned_child_gets_the_no_console_flag():
 
 
 def test_the_console_hider_is_idempotent_and_windows_only(monkeypatch):
-    from suravidl_engine import __main__ as entry
+    from suravidl_engine import server as entry
 
     before = subprocess.Popen.__init__
     entry._hide_child_consoles()
@@ -52,7 +52,7 @@ def test_the_console_hider_is_idempotent_and_windows_only(monkeypatch):
 
 
 def test_a_windowed_build_still_writes_a_log(tmp_path, monkeypatch):
-    from suravidl_engine import __main__ as entry
+    from suravidl_engine import server as entry
 
     monkeypatch.setattr(sys, "stdout", None)
     monkeypatch.setattr(sys, "stderr", None)

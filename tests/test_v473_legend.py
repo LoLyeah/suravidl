@@ -93,7 +93,7 @@ def test_the_applier_never_refuses_silently():
     """The 2026-10-18 Windows report: "the applier refused to run" with no
     reason anywhere on the machine. Every refusal now carries its cause to
     the toast (verbatim) and to ~/.suravidl/update.log."""
-    main = (ROOT / "src/suravidl_engine/__main__.py").read_text()
+    main = (ROOT / "src/suravidl_engine/desktop_shell.py").read_text()
     assert "the updater could not start" in main
     assert "applier refused:" in main
     assert "the staged installer is gone" in main
@@ -104,7 +104,7 @@ def test_the_desktop_webview_keeps_its_storage():
     """The what's-new card returned on every desktop launch because
     pywebview's private_mode default is True — ephemeral storage, so the
     seen marker never survived a restart (the 2026-10-18 field report)."""
-    main = (ROOT / "src/suravidl_engine/__main__.py").read_text()
+    main = (ROOT / "src/suravidl_engine/desktop_shell.py").read_text()
     assert "private_mode=False" in main
     assert "storage_path" in main
 

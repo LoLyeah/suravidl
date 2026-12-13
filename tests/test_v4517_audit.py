@@ -80,7 +80,7 @@ def test_audio_flags_catch_zero_hz_too():
 JOBS = (ROOT / "src" / "suravidl_engine" / "jobs.py").read_text(encoding="utf-8")
 UPD = (ROOT / "src" / "suravidl_engine" / "updater.py").read_text(encoding="utf-8")
 LOG = (ROOT / "src" / "suravidl_engine" / "logcap.py").read_text(encoding="utf-8")
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "src" / "suravidl_engine" / "server.py").read_text(encoding="utf-8")
 
 
 def test_no_bare_json_in_the_sidecar_list():

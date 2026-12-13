@@ -205,7 +205,7 @@ def test_desktop_builds_carry_the_impersonation_backend():
 
 
 def test_the_selftest_gate_fails_a_build_without_it(tmp_path, monkeypatch):
-    import suravidl_engine.__main__ as m
+    import suravidl_engine.server as m
 
     monkeypatch.setenv("SURAVIDL_EXPECT_IMPERSONATE", "1")
     monkeypatch.setattr(m, "_impersonation_probe",
@@ -219,7 +219,7 @@ def test_the_selftest_gate_fails_a_build_without_it(tmp_path, monkeypatch):
 
 def test_without_the_expectation_the_selftest_still_passes(tmp_path, monkeypatch):
     """The Android shell and dev-lite runs have no backend and must stay OK."""
-    import suravidl_engine.__main__ as m
+    import suravidl_engine.server as m
 
     monkeypatch.delenv("SURAVIDL_EXPECT_IMPERSONATE", raising=False)
     monkeypatch.setattr(m, "_impersonation_probe",

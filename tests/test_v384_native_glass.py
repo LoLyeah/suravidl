@@ -12,11 +12,11 @@ import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "src" / "suravidl_engine" / "__main__.py").read_text()
+MAIN = (ROOT / "src" / "suravidl_engine" / "desktop_shell.py").read_text()
 CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text()
 BUILDER = (ROOT / "scripts" / "build_brand.py").read_text()
 
-from suravidl_engine import __main__ as engine_main
+from suravidl_engine import desktop_shell as engine_main
 
 
 # ---------- the shell ----------
