@@ -37,24 +37,31 @@ def _app(tmp_path, **kw):
 
 
 class _Throttled(http.server.SimpleHTTPRequestHandler):
-    """Serves tiny.mp4 slowly so a job stays mid-download on purpose."""
+    """Serves tiny.mp4 slowly so a job stays mid-download on purpose.
+
+    `tiny-slow.mp4` is the same bytes at a quarter of the pace: the cancel
+    test needs a window wide enough that a busy CI runner cannot finish the
+    whole transfer before the cancel lands (Python 3.12, 2026-12-19)."""
 
     def do_GET(self):  # noqa: N802
         f = Path(self.directory) / self.path.lstrip("/").split("?")[0]
-        if f.name == "tiny.mp4" and f.exists():
-            data = f.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Type", "video/mp4")
-            self.end_headers()
-            for i in range(0, len(data), 4096):
-                try:
-                    self.wfile.write(data[i:i + 4096])
-                    self.wfile.flush()
-                except Exception:  # noqa: BLE001
-                    return
-                time.sleep(0.05)
-            return
+        if f.name in ("tiny.mp4", "tiny-slow.mp4"):
+            src = Path(self.directory) / "tiny.mp4"
+            if src.exists():
+                data = src.read_bytes()
+                step = 0.25 if f.name == "tiny-slow.mp4" else 0.05
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Type", "video/mp4")
+                self.end_headers()
+                for i in range(0, len(data), 4096):
+                    try:
+                        self.wfile.write(data[i:i + 4096])
+                        self.wfile.flush()
+                    except Exception:  # noqa: BLE001
+                        return
+                    time.sleep(step)
+                return
         super().do_GET()
 
     def log_message(self, *a):  # noqa: D102
@@ -162,13 +169,13 @@ def test_a_cancelled_downloads_part_file_is_deleted_with_the_job(tmp_path, slow_
     """`filepath` stayed None, so the targets list was empty: the row was
     removed and the `.part` stayed on disk forever."""
     mgr = JobManager(download_dir=tmp_path / "dl", db_path=str(tmp_path / "jobs.db"))
-    job = mgr.create(f"{slow_fixture_server}/tiny.mp4")
-    # cancel as soon as the writer has opened its temp file: the old fixed
-    # 0.4 s sleep raced the 0.5 s transfer, and a fast CI runner finished the
-    # 40 kB before the cancel landed (v0.49.7 failed its first CI run exactly
-    # here — "the test needs a partial file to be meaningful")
+    # tiny-slow.mp4 takes ~2.5 s at 4 kB / 0.25 s: the old 0.5 s transfer
+    # could finish between the .part showing up and the cancel landing on a
+    # stalled CI runner (Python 3.12 job, 2026-12-19 — same assertion as
+    # v0.49.7's first run). Wide window, normal path still ends in < 1 s.
+    job = mgr.create(f"{slow_fixture_server}/tiny-slow.mp4")
     dl_dir = Path(mgr.download_dir)
-    deadline = time.time() + 10
+    deadline = time.time() + 20
     while time.time() < deadline:
         if dl_dir.exists() and any(p.name.endswith((".part", ".ytdl"))
                                    for p in dl_dir.iterdir()):
