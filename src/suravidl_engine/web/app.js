@@ -1389,8 +1389,6 @@ function modalFocusables(m) {
     .filter((el) => !el.disabled && el.offsetParent !== null);
 }
 function clearModalMotion(m) {
-  m.style.opacity = "";
-  m.style.animation = "";
   const card = m.querySelector(".modal");
   if (card) {
     card.style.opacity = "";
@@ -1504,11 +1502,8 @@ function closeModal(m) {
   // (closing mid-open snapped straight to 0 in Chromium and risks snapping on
   // WebKit even after settle).
   const card = m.querySelector(".modal");
-  const startOvOp = getComputedStyle(m).opacity;
   const startCardOp = card ? getComputedStyle(card).opacity : "";
   const startCardTf = card ? getComputedStyle(card).transform : "";
-  m.style.animation = "none";
-  m.style.opacity = startOvOp;
   if (card) {
     card.style.animation = "none";
     card.style.opacity = startCardOp;
@@ -1516,13 +1511,13 @@ function closeModal(m) {
   }
   void m.offsetWidth;
   m.classList.add("closing");
-  m.style.opacity = "";
   if (card) {
     card.style.opacity = "";
     card.style.transform = "";
   }
+  const endTarget = card || m;
   m._closeEnd = (e) => {
-    if (e.target === m && e.propertyName === "opacity") finish();
+    if (e.target === endTarget && e.propertyName === "opacity") finish();
   };
   m.addEventListener("transitionend", m._closeEnd);
   m._closeTimer = setTimeout(finish, motionMs(170));
@@ -5784,11 +5779,11 @@ let TOUR_CLOSE_END = null;
 let TOUR_RETURN_FOCUS = null;
 
 function clearTourMotion() {
-  const shade = $("tourShade");
+  const ring = $("tourRing");
   const card = $("tourCard");
-  if (shade) {
-    shade.style.opacity = "";
-    shade.style.animation = "";
+  if (ring) {
+    ring.style.opacity = "";
+    ring.style.animation = "";
   }
   if (card) {
     card.style.opacity = "";
@@ -5928,12 +5923,15 @@ function tourEnd() {
     finish();
     return;
   }
+  const ring = $("tourRing");
   const card = $("tourCard");
-  const startShadeOp = getComputedStyle(shade).opacity;
+  const startRingOp = ring ? getComputedStyle(ring).opacity : "";
   const startCardOp = card ? getComputedStyle(card).opacity : "";
   const startCardTf = card ? getComputedStyle(card).transform : "";
-  shade.style.animation = "none";
-  shade.style.opacity = startShadeOp;
+  if (ring) {
+    ring.style.animation = "none";
+    ring.style.opacity = startRingOp;
+  }
   if (card) {
     card.style.animation = "none";
     card.style.opacity = startCardOp;
@@ -5941,13 +5939,14 @@ function tourEnd() {
   }
   void shade.offsetWidth;
   shade.classList.add("closing");
-  shade.style.opacity = "";
+  if (ring) ring.style.opacity = "";
   if (card) {
     card.style.opacity = "";
     card.style.transform = "";
   }
+  const endTarget = card || shade;
   TOUR_CLOSE_END = (e) => {
-    if (e.target === shade && e.propertyName === "opacity") finish();
+    if (e.target === endTarget && e.propertyName === "opacity") finish();
   };
   shade.addEventListener("transitionend", TOUR_CLOSE_END);
   TOUR_CLOSE_T = setTimeout(finish, motionMs(170));

@@ -40,8 +40,9 @@ def test_ancestor_fades_do_not_retain():
     # is the one this test has always guarded, and it holds on the new rule
     assert "animation: contentIn var(--t-fast) var(--e-out) none" in CSS
     ov = _block(".overlay {")
-    assert "fade var(--t-base) var(--e-out) none" in ov
+    assert "animation" not in ov and "opacity" not in ov
     assert "backdrop-filter" not in ov          # still the frostless stage
+    assert "fade var(--t-base) var(--e-out) none" in _block("#tourShade .tour-ring {")
     md = _block("\n.modal {")
     assert "modalIn var(--t-base) var(--e-out) none" in md
 

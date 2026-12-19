@@ -60,27 +60,48 @@ def _fn(name: str) -> str:
 def test_overlay_closing_blocks_clicks_and_confirm_stacks_above():
     closing = _block(".overlay.closing {")
     assert "pointer-events: none" in closing
-    assert "var(--e-in)" in closing
+    assert "opacity" not in closing
+    assert "animation" not in closing
+    assert "var(--e-in)" in _block(".overlay.closing .modal {")
     confirm = _block("#confirmModal {")
     assert "z-index: 80" in confirm
 
 
 def test_tour_shade_has_open_and_close_transitions_without_ring_transition():
     shade = _block("#tourShade {")
-    assert "animation: fade var(--t-base) var(--e-out) none" in shade
-    shade_close = _block("#tourShade.closing {")
-    assert "animation: none" in shade_close
-    assert "opacity: 0" in shade_close
-    assert "transition: opacity var(--t-fast) var(--e-in)" in shade_close
+    assert "animation" not in shade
+    assert "opacity" not in shade
+    assert "#tourShade.closing {" not in CSS
+    ring_open = _block("#tourShade .tour-ring {")
+    assert "animation: fade var(--t-base) var(--e-out) none" in ring_open
+    ring_close = _block("#tourShade.closing .tour-ring {")
+    assert "animation: none" in ring_close
+    assert "opacity: 0" in ring_close
+    assert "transition: opacity var(--t-fast) var(--e-in)" in ring_close
     card_open = _block("#tourShade .tour-card {")
     assert "animation: modalIn var(--t-base) var(--e-out) none" in card_open
     card_close = _block("#tourShade.closing .tour-card {")
     assert "animation: none" in card_close
     assert "opacity: 0" in card_close
+    assert "pointer-events: none" in card_close
     assert "transform: scale(.97) translateY(6px)" in card_close
     assert "var(--t-fast) var(--e-in)" in card_close
     # .tour-ring itself must remain transition-free (v0.50 perf rule)
     assert "transition" not in _block(".tour-ring {")
+
+
+def test_popups_do_not_root_backdrop_during_open_or_close():
+    # Neither overlay/shade container may animate/transition opacity (creates a
+    # Chromium Backdrop Root that kills backdrop-filter on .modal / .tour-card).
+    for sel in (".overlay {", ".overlay.closing {", "#tourShade {"):
+        blk = _block(sel)
+        assert "opacity" not in blk, sel
+        assert "fade" not in blk, sel
+    assert "#tourShade.closing {" not in CSS
+    # modalIn must be transform-only so unblurred page text never bleeds through.
+    modal_in = _block("@keyframes modalIn {")
+    assert "transform" in modal_in
+    assert "opacity" not in modal_in
 
 
 def test_every_overlay_has_backdrop_click_and_no_raw_hidden_toggle():
@@ -250,8 +271,9 @@ faqModal.card._liveTransform = "matrix(1, 0, 0, 1, 0, 4.79)";
 closeModal(faqModal);
 assert.ok(reflows > beforeReflows, "must force reflow between pinning start state and adding .closing");
 assert.equal(faqModal.classList.contains("closing"), true);
-assert.equal(faqModal.style.animation, "none");
-assert.equal(faqModal.style.opacity, "", "inline opacity cleared so CSS transition runs");
+assert.equal(faqModal.style.animation, "", "overlay must not be frozen or animated");
+assert.equal(faqModal.style.opacity, "", "overlay opacity must stay untouched");
+assert.equal(faqModal.card.style.animation, "none");
 assert.equal(faqModal.card.style.opacity, "");
 assert.equal(faqModal.card.style.transform, "");
 assert.equal(faqModal.listenerCount("transitionend"), 1);
@@ -265,12 +287,12 @@ assert.equal(faqModal.listenerCount("transitionend"), 1);
 assert.equal(timers.size, 1);
 
 // Wrong target / wrong property transitionend ignored
-faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "opacity" });
-faqModal.dispatch("transitionend", { target: faqModal, propertyName: "transform" });
+faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "transform" });
 assert.equal(faqModal.classList.contains("hidden"), false);
 
 // Matching transitionend completes and cleans up everything
-faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "opacity" });
 assert.equal(faqModal.classList.contains("hidden"), true);
 assert.equal(faqModal.classList.contains("closing"), false);
 assert.equal(faqModal.style.animation, "");
@@ -289,6 +311,7 @@ openModal(faqModal);
 assert.equal(faqModal.classList.contains("closing"), false);
 assert.equal(faqModal.classList.contains("hidden"), false);
 assert.equal(faqModal.style.animation, "");
+assert.equal(faqModal.card.style.animation, "");
 assert.equal(timers.size, 0);
 assert.equal(faqModal.listenerCount("transitionend"), 0);
 assert.equal(faqModal._returnFocus, faqTrigger, "reopening mid-close preserves the original trigger");
@@ -315,10 +338,10 @@ closeModal(faqModal);
 openModal(extModal);
 assert.equal(extModal._returnFocus, faqTrigger, "extModal inherits FAQ's return target");
 assert.equal(activeEl, extModal.buttons[0]);
-faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "opacity" });
 assert.equal(activeEl, extModal.buttons[0], "closing FAQ must not steal focus from extModal");
 closeModal(extModal);
-extModal.dispatch("transitionend", { target: extModal, propertyName: "opacity" });
+extModal.dispatch("transitionend", { target: extModal.card, propertyName: "opacity" });
 assert.equal(activeEl, faqTrigger, "closing extModal returns focus to faqBtn");
 
 // 5. topOverlay puts confirmModal above later DOM overlays
@@ -328,9 +351,9 @@ assert.equal(topOverlay(), confirmModal);
 assert.equal(isTopModal(confirmModal), true);
 assert.equal(isTopModal(faqModal), false);
 closeModal(confirmModal);
-confirmModal.dispatch("transitionend", { target: confirmModal, propertyName: "opacity" });
+confirmModal.dispatch("transitionend", { target: confirmModal.card, propertyName: "opacity" });
 closeModal(faqModal);
-faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "opacity" });
 
 // 6. Reduced motion: synchronous close & toast dismiss, zero timers, zero listeners
 reduced = true;
@@ -352,6 +375,200 @@ const fakeToast = {
 dismiss(fakeToast);
 assert.equal(toastRemoved, true);
 assert.equal(timers.size, 0);
+"""
+    env = os.environ.copy()
+    env.pop("NODE_OPTIONS", None)
+    res = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=15,
+    )
+    assert res.returncode == 0, f"node failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+
+
+def test_tour_lifecycle_state_machine_in_node():
+    start = APP.index("let TOUR_ON = false;")
+    end = APP.index("function wireWelcome()")
+    src = APP[start:end]
+    script = r"""
+const assert = require("node:assert/strict");
+const TOUR = [{ tab: "download", sel: ".footrow", title: "Step 1", body: "Body 1" }];
+""" + src + r"""
+
+let nextTimer = 1;
+const timers = new Map();
+let reduced = false;
+let activeEl = null;
+let reflows = 0;
+let rafId = 1;
+const rafs = new Map();
+
+global.motionMs = (ms) => (reduced ? 0 : ms);
+global.t = (s) => s;
+global.showTab = () => {};
+global.showSettingsTab = () => {};
+global.setTimeout = (fn, ms) => {
+  const id = nextTimer++;
+  timers.set(id, { fn, ms });
+  return id;
+};
+global.clearTimeout = (id) => { timers.delete(id); };
+global.requestAnimationFrame = (fn) => {
+  const id = rafId++;
+  rafs.set(id, fn);
+  return id;
+};
+global.cancelAnimationFrame = (id) => { rafs.delete(id); };
+global.getComputedStyle = (el) => ({
+  opacity: el._liveOpacity ?? "1",
+  transform: el._liveTransform ?? "none",
+});
+
+function makeClassList(initial = []) {
+  const s = new Set(initial);
+  return {
+    add(...xs) { xs.forEach((x) => s.add(x)); },
+    remove(...xs) { xs.forEach((x) => s.delete(x)); },
+    contains(x) { return s.has(x); },
+  };
+}
+
+function makeEl(id, initialClasses = []) {
+  const listeners = new Map();
+  return {
+    id,
+    textContent: "",
+    _connected: true,
+    _liveOpacity: "1",
+    _liveTransform: "none",
+    style: { opacity: "", transform: "", animation: "", left: "", top: "", width: "", height: "" },
+    classList: makeClassList(initialClasses),
+    get offsetWidth() { reflows++; return 100; },
+    focus(opts) { activeEl = this; this.focusOpts = opts || null; },
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    removeEventListener(ev, fn) {
+      if (!listeners.has(ev)) return;
+      listeners.set(ev, listeners.get(ev).filter((f) => f !== fn));
+    },
+    listenerCount(ev) { return (listeners.get(ev) || []).length; },
+    dispatch(ev, payload) {
+      for (const fn of [...(listeners.get(ev) || [])]) fn(payload);
+    },
+  };
+}
+
+const shade = makeEl("tourShade", ["hidden"]);
+const ring = makeEl("tourRing", ["tour-ring"]);
+const card = makeEl("tourCard", ["tour-card"]);
+const tourTitle = makeEl("tourTitle");
+const tourBody = makeEl("tourBody");
+const tourCount = makeEl("tourCount");
+const tourNextBtn = makeEl("tourNext");
+const trigger = makeEl("tourBtn");
+const byId = new Map([
+  ["tourShade", shade],
+  ["tourRing", ring],
+  ["tourCard", card],
+  ["tourTitle", tourTitle],
+  ["tourBody", tourBody],
+  ["tourCount", tourCount],
+  ["tourNext", tourNextBtn],
+]);
+global.$ = (id) => byId.get(id) || null;
+global.window = {
+  innerWidth: 1280,
+  innerHeight: 800,
+  addEventListener() {},
+  removeEventListener() {},
+};
+global.document = {
+  get activeElement() { return activeEl; },
+  contains(el) { return !!el && el._connected !== false; },
+  querySelector() { return { getBoundingClientRect: () => ({ left: 20, top: 40, width: 100, height: 30, bottom: 70 }) }; },
+};
+
+function flushTimers() {
+  for (const [id, entry] of [...timers.entries()]) {
+    timers.delete(id);
+    entry.fn();
+  }
+}
+
+// 1. Mid-open close freezes ring & card (never shade), ignores wrong targets, finishes on card opacity
+activeEl = trigger;
+startTour();
+assert.equal(shade.classList.contains("hidden"), false);
+assert.equal(activeEl, tourNextBtn);
+
+const beforeReflows = reflows;
+shade._liveOpacity = "1";
+ring._liveOpacity = "0.45";
+card._liveOpacity = "1";
+card._liveTransform = "matrix(1, 0, 0, 1, 0, 5.2)";
+tourEnd();
+assert.ok(reflows > beforeReflows, "must force reflow before adding .closing");
+assert.equal(shade.classList.contains("closing"), true);
+assert.equal(shade.style.animation, "", "shade must not be frozen or animated");
+assert.equal(shade.style.opacity, "", "shade opacity must stay untouched");
+assert.equal(ring.style.animation, "none");
+assert.equal(ring.style.opacity, "", "ring inline opacity cleared so CSS transition runs");
+assert.equal(card.style.animation, "none");
+assert.equal(card.style.opacity, "");
+assert.equal(card.style.transform, "");
+assert.equal(shade.listenerCount("transitionend"), 1);
+assert.equal(timers.size, 1);
+
+// Wrong target / wrong property transitionend ignored
+shade.dispatch("transitionend", { target: shade, propertyName: "opacity" });
+shade.dispatch("transitionend", { target: ring, propertyName: "opacity" });
+shade.dispatch("transitionend", { target: card, propertyName: "transform" });
+assert.equal(shade.classList.contains("hidden"), false);
+
+// Matching card opacity transitionend finishes and cleans up
+shade.dispatch("transitionend", { target: card, propertyName: "opacity" });
+assert.equal(shade.classList.contains("hidden"), true);
+assert.equal(shade.classList.contains("closing"), false);
+assert.equal(ring.style.animation, "");
+assert.equal(card.style.animation, "");
+assert.equal(shade.listenerCount("transitionend"), 0);
+assert.equal(timers.size, 0);
+assert.equal(activeEl, trigger);
+
+// 2. Reopen mid-close disarms timer/listener and clears ring/card inline state
+startTour();
+tourEnd();
+assert.equal(timers.size, 1);
+startTour();
+assert.equal(shade.classList.contains("closing"), false);
+assert.equal(shade.classList.contains("hidden"), false);
+assert.equal(ring.style.animation, "");
+assert.equal(card.style.animation, "");
+assert.equal(timers.size, 0);
+assert.equal(shade.listenerCount("transitionend"), 0);
+
+// 3. Fallback timer closes when transitionend never fires
+tourEnd();
+assert.equal(timers.size, 1);
+flushTimers();
+assert.equal(shade.classList.contains("hidden"), true);
+assert.equal(shade.listenerCount("transitionend"), 0);
+assert.equal(timers.size, 0);
+
+// 4. Reduced motion closes synchronously with zero timers/listeners and restored focus
+reduced = true;
+activeEl = trigger;
+startTour();
+tourEnd();
+assert.equal(shade.classList.contains("hidden"), true);
+assert.equal(shade.classList.contains("closing"), false);
+assert.equal(timers.size, 0);
+assert.equal(shade.listenerCount("transitionend"), 0);
+assert.equal(activeEl, trigger);
 """
     env = os.environ.copy()
     env.pop("NODE_OPTIONS", None)

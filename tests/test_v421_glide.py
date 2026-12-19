@@ -115,8 +115,8 @@ def test_the_courier_row_refreshes_on_state_changes_only():
 def test_the_modal_exit_accelerates_out():
     i = CSS.index(".overlay.closing {")
     seg = CSS[i:i + 600]
-    assert seg.count("var(--e-in)") == 3, \
-        "the veil and the card both accelerate out now"
+    assert seg.count("var(--e-in)") == 2, \
+        "the card and its veil accelerate out without rooting .overlay"
 
 
 def test_the_receipt_fold_rides_the_house_tokens():

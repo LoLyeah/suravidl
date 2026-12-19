@@ -1411,7 +1411,6 @@ details.card { padding: 0 18px 6px; }
      no frost anywhere; the popup card is the room's only frost. */
   display: grid; place-items: center;
   padding: 18px;
-  animation: fade var(--t-base) var(--e-out) none;
 }
 @keyframes fade { from { opacity: 0; } }
 .modal {
@@ -1429,8 +1428,10 @@ details.card { padding: 0 18px 6px; }
 }
 html[data-theme="light"] .modal { box-shadow: var(--shadow), inset 0 1px 0 var(--glass-hi),
   0 0 0 100vmax rgba(30, 29, 24, .30); }
-@keyframes modalIn { from { opacity: 0; transform: translateY(10px); } }
-.overlay.closing { animation: none; opacity: 0; pointer-events: none; transition: opacity var(--t-fast) var(--e-in); }
+/* transform-only arrival: opacity < 1 on .overlay roots the glass and
+   opacity < 1 on .modal blends (1 - a) of the unblurred page through */
+@keyframes modalIn { from { transform: translateY(10px); } }
+.overlay.closing { pointer-events: none; }
 .overlay.closing .modal {
   /* the exit accelerates out (--e-in), it does not linger (v0.42.1) */
   animation: none; opacity: 0; transform: scale(.97) translateY(6px);
@@ -1805,17 +1806,19 @@ footer .linkbtn { color: var(--accent-ink); }
 
 #tourShade {
   position: fixed; inset: 0; z-index: 1400; pointer-events: none;
-  animation: fade var(--t-base) var(--e-out) none;
 }
 #tourShade.hidden { display: none; }
-#tourShade.closing {
-  animation: none; opacity: 0;
-  transition: opacity var(--t-fast) var(--e-in);
-}
 .tour-ring {
   position: fixed; border: 2px solid var(--accent); border-radius: 14px;
   box-shadow: 0 0 0 100vmax rgba(5, 7, 10, .55);
   pointer-events: none;
+}
+#tourShade .tour-ring {
+  animation: fade var(--t-base) var(--e-out) none;
+}
+#tourShade.closing .tour-ring {
+  animation: none; opacity: 0;
+  transition: opacity var(--t-fast) var(--e-in);
 }
 .tour-ring.tour-step {
   transition: left var(--t-fast) var(--e-out), top var(--t-fast) var(--e-out),
@@ -1837,7 +1840,7 @@ footer .linkbtn { color: var(--accent-ink); }
   animation: modalIn var(--t-base) var(--e-out) none;
 }
 #tourShade.closing .tour-card {
-  animation: none; opacity: 0; transform: scale(.97) translateY(6px);
+  animation: none; opacity: 0; pointer-events: none; transform: scale(.97) translateY(6px);
   transition: transform var(--t-fast) var(--e-in), opacity var(--t-fast) var(--e-in);
 }
 .tour-count {
