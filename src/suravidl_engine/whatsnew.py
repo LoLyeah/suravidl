@@ -15,6 +15,17 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.50.2",
+        "title": "The head start",
+        "items": [
+            "The window now appears straight away while the engine starts behind it, instead of waiting for the engine before the app shows up.",
+            "On a Mac, the app no longer unpacks itself into a temporary folder on every launch, so it starts faster. The Mac app is also smaller, and the Windows install drops files it never used.",
+            "The engine loads its download tools only when a download actually needs them, which keeps the first screen light.",
+            "Update checks wait a few seconds after the window opens, and a fresh \"up to date\" answer is remembered instead of asking GitHub on every start.",
+            "If the engine ever fails to start, the window now says why instead of sitting blank.",
+        ],
+    },
+    {
         "version": "0.50.1",
         "title": "The hush",
         "items": [
@@ -98,15 +109,6 @@ ENTRIES = [
             "A video sent from the browser extension now arrives with its sound: the page serves picture and audio as two files, and the app joins them into one before the download lands.",
             "The join copies the streams — nothing is re-encoded — so the file is the one the site served, only whole.",
             "Without ffmpeg the picture still downloads, and the card says the sound was not joined and that Settings can fetch ffmpeg in one click.",
-        ],
-    },
-    {
-        "version": "0.49.9",
-        "title": "The formality",
-        "items": [
-            "Download now and START wait for a probe of that exact link: a URL says nothing about whether it can be downloaded, and a live button on an unreadable one only makes a job that fails.",
-            "A probe that finally reads a link lifts an earlier refusal — re-probing the same URL used to leave the buttons dead.",
-            "A failure only the browser can solve no longer offers Retry, which would fail the same way; on the phone it offers the browser instead.",
         ],
     },
 ]

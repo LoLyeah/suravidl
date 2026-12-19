@@ -17,11 +17,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text()
 
 
-def test_the_notes_still_carry_this_release():
-    # v0.49.10 moved the newest slot on: this release's entry must survive
-    # the rolling card, and the current release's own test owns slot 0
-    assert any(e["version"] == "0.49.9" and e["title"].lower() == "the formality"
-               for e in ENTRIES)
+def test_the_notes_have_moved_past_this_release():
+    # v0.50.2 retired this entry; the behaviour it introduced is pinned below
+    assert len(ENTRIES) == 10
+    assert all(e["version"] != "0.49.9" for e in ENTRIES)
 
 
 def test_the_permission_is_the_read():
