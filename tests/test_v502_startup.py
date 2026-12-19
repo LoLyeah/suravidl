@@ -245,8 +245,12 @@ def test_splash_error_escapes_and_fresh_update_cache_contract():
 
     app = (ROOT / "src" / "suravidl_engine" / "web" / "app.js").read_text(
         encoding="utf-8")
-    check = app.split("async function checkAppUpdate(force)")[1][:700]
+    check = app.split("async function checkAppUpdate(force, fresh)")[1][:700]
     assert "!prev.available" in check, \
         "skip the check only when the cached answer was 'up to date'"
+    assert "if (!force && !fresh)" in check, \
+        "the boot check revalidates; the cache only guards other callers"
+    assert "setTimeout(() => checkAppUpdate(false, true), 3500);" in app, \
+        "startup must ask the server, not trust a six-hour-old answer"
     assert "UPD_STATE = { current: CFG.version" in check
     assert "renderUpdateRow();" in check

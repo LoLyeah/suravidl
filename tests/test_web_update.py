@@ -62,10 +62,16 @@ def test_skip_and_remember_are_per_device_and_survive_a_restart():
 
 def test_a_skipped_or_snoozed_version_does_not_pop_up_by_itself():
     check = _fn("async function checkAppUpdate", "\nfunction wireUpdateRow")
+    assert "async function checkAppUpdate(force, fresh)" in APP
     assert "const skipped = updStore.get(UPD.skipped" in check
     assert "Number(updStore.get(UPD.snooze" in check
     # the boot check respects both; the explicit one (force) does not
     assert "if (force || (!skipped && Date.now() >= until)) showUpdateBanner(u)" in check
+    # ... and it still asks the server (v0.50.4): the six-hour "up to date"
+    # cache had hidden releases published after the last launch for up to 6h
+    assert "if (!force && !fresh)" in check, \
+        "a fresh check must skip the cached up-to-date shortcut"
+    assert "setTimeout(() => checkAppUpdate(false, true), 3500);" in APP
 
 
 def test_the_settings_row_always_answers_the_button():

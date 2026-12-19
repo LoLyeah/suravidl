@@ -5382,9 +5382,14 @@ async function syncStagedUpdate() {
   } catch (_) { /* the row keeps its last truth */ }
 }
 
-/** force = the user pressed Check now: show the notice even if skipped/snoozed. */
-async function checkAppUpdate(force) {
-  if (!force) {
+/** force = the user pressed Check now: show the notice even if skipped/snoozed.
+ *  fresh = ignore the six-hour "up to date" memory and ask the engine now.
+ *  The boot check passes it (v0.50.4): a release published after the last
+ *  launch used to stay unseen for up to six hours, because the cached
+ *  "up to date" answer short-circuited the startup request. The banner
+ *  still obeys Skip/Later below — only the question gets asked. */
+async function checkAppUpdate(force, fresh) {
+  if (!force && !fresh) {
     try {
       const prev = JSON.parse(updStore.get(UPD.last, "null"));
       if (prev && !prev.error && prev.at && !prev.available
@@ -7435,7 +7440,7 @@ _firstJobs.finally(() => _bootMark("firstJobsRendered"));
 setTimeout(() => loadPresets(), 800);
 wireUpdateRow();
 wireWhatsNewRow();
-setTimeout(() => checkAppUpdate(), 3500);
+setTimeout(() => checkAppUpdate(false, true), 3500);
 maybeShowWhatsNew();
 initPlayer();
 initFolderSheet();
