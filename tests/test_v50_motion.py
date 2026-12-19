@@ -106,12 +106,23 @@ def test_finding_5_extension_reduced_motion_and_breathe():
     assert ".send.busy, .linksend.busy, .ghost.busy" in POPUP_CSS
 
 
-def test_finding_6_bay_and_faq_doors_avoid_max_height_and_never_clip():
+def test_finding_6_bay_and_faq_doors_fold_height_without_max_height_or_clipping():
+    # v0.50.2 fix: ec0fd02 stripped the height transition down to opacity-only,
+    # making FAQ answers snap open/shut. The shared door now transitions
+    # explicit px height + opacity on the house tokens, clears inline height
+    # and overflow once settled, and never uses max-height (no clipping).
     for marker in ("#ovBlock .bay-body {", ".faq-body {"):
         blk = _block(marker)
         assert "max-height" not in blk
-        assert "transition: opacity var(--t-fast) var(--e-out)" in blk
+        assert "overflow: hidden" not in blk
+        assert "display: flow-root" in blk
+        assert "transition: height var(--t-base) var(--e-out), opacity var(--t-base) var(--e-out)" in blk
     door = _fn("wireBayDoor")
+    assert "maxHeight" not in door
+    assert "scrollHeight" in door
+    assert 'ev.target !== body || ev.propertyName !== "height"' in door
+    assert 'body.style.height = ""' in door
+    assert 'body.style.overflow = ""' in door
     assert "motionMs(1) === 0" in door
     assert "motionMs(300)" in door
 

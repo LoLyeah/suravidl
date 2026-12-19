@@ -1114,12 +1114,16 @@ table#formats { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 #ovPresetInfo { margin: 2px 0 8px; overflow-wrap: anywhere; }
 details.card { padding: 0 18px 6px; }
 /* the bay opens as a door, not a pop: the wrapper — not <details> itself,
-   whose content the browser snaps — carries max-height + opacity, driven by
-   the intercepted summary clicks in app.js. prefers-reduced-motion clamps
-   the transition itself to .001s, so the door is instant there, free. */
+   whose content the browser snaps — transitions explicit px height + opacity,
+   driven by the intercepted summary clicks in app.js (measured via scrollHeight
+   while folding, cleared with overflow once settled so nothing clips).
+   display: flow-root keeps inner margins inside the box during and after the
+   fold so settling never jumps. prefers-reduced-motion clamps the transition
+   to .001s and wireBayDoor short-circuits instantly. */
 #ovBlock .bay-body {
+  display: flow-root;
   opacity: 0;
-  transition: opacity var(--t-fast) var(--e-out);
+  transition: height var(--t-base) var(--e-out), opacity var(--t-base) var(--e-out);
 }
 #ovBlock[open] .bay-body { opacity: 1; }
 
@@ -1782,11 +1786,14 @@ footer .linkbtn { color: var(--accent-ink); }
 }
 .faq-item[open] summary::before { content: "\2212"; }
 .faq-item p { margin: 0 0 12px 30px; font-size: 12.5px; line-height: 1.55; }
-/* every answer folds like the deck's bay door (v0.42.1): the FAQ used to
-   snap open and shut while the newest door glided */
+/* every answer folds like the deck's bay door (v0.42.1): explicit px height
+   + opacity driven by wireBayDoor, cleared with overflow once settled so
+   nothing clips. display: flow-root keeps <p>'s bottom margin inside the box
+   so settling does not jump. */
 .faq-body {
+  display: flow-root;
   opacity: 0;
-  transition: opacity var(--t-fast) var(--e-out);
+  transition: height var(--t-base) var(--e-out), opacity var(--t-base) var(--e-out);
 }
 .faq-item[open] .faq-body { opacity: 1; }
 

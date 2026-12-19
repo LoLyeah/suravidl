@@ -7011,18 +7011,25 @@ window.suravidlShared = (url) => {
 };
 
 /* the bay's door: summary clicks are intercepted (preventDefault) so
-   <details> never snaps its content in or out; the .bay-body wrapper
-   transitions max-height + opacity instead and the [open] attribute flips
-   only when the door finishes moving. prefers-reduced-motion clamps the
-   transition to .001s, so nothing waits there either. Programmatic opens
-   (Studio, the armed strip) skip the door on purpose — they are
-   "bring me there" actions. */
+   <details> never snaps its content in or out; the wrapper transitions
+   explicit px height (measured via scrollHeight) + opacity together with
+   overflow hidden only while moving, then clears all inline styles once
+   settled so nothing clips or sticks. Closing flips d.open = false only
+   after the fold completes (or the never-jam fallback fires).
+   prefers-reduced-motion (motionMs(1) === 0) toggles instantly with no
+   timers or listeners left behind. Programmatic opens (Studio, the armed
+   strip) skip the door on purpose — they are "bring me there" actions. */
 function wireBayDoor(d, bodyEl) {
   // one door, two houses: the deck's format bay and the FAQ's answers
   // (v0.42.1 — the FAQ snapped where the bay glided)
   const body = bodyEl || d.querySelector(".bay-body");
   if (!body) return;
-  const seal = () => { body.style.maxHeight = ""; body.style.opacity = ""; d.open = false; };
+  const clearInline = () => {
+    body.style.height = "";
+    body.style.opacity = "";
+    body.style.overflow = "";
+  };
+  const seal = () => { clearInline(); d.open = false; };
   // one close in flight, one listener, one fallback (the audit): the old
   // per-click guard let a second click mid-close re-run the close AND the
   // first listener then sealed on the new transition — a slamming door
@@ -7038,7 +7045,7 @@ function wireBayDoor(d, bodyEl) {
   };
   const onEnd = (fn) => {                          // never two live listeners
     const h = (ev) => {
-      if (ev.propertyName !== "opacity") return;
+      if (ev.target !== body || ev.propertyName !== "height") return;
       body.removeEventListener("transitionend", h);
       if (body._doorEnd === h) body._doorEnd = null;
       fn();
@@ -7052,37 +7059,48 @@ function wireBayDoor(d, bodyEl) {
       const b = $("studioBtn");
       if (b) b.setAttribute("aria-expanded", d.open ? "true" : "false");
     }
+    if (!d.open) { disarm(); clearInline(); }
   });
   d.querySelector("summary").addEventListener("click", (e) => {
     e.preventDefault();                            // <details> must not snap
     const wantsOpen = !d.open || closing;          // a mid-close click reverses
+    const wasShut = !d.open;
+    const inFlight = !!body._doorEnd;
     disarm();
     if (motionMs(1) === 0) {
-      body.style.maxHeight = "";
-      body.style.opacity = "";
+      clearInline();
       d.open = wantsOpen;
       return;
     }
+    const curH = wasShut ? 0
+      : (inFlight ? body.getBoundingClientRect().height
+                  : (body.getBoundingClientRect().height || body.scrollHeight));
+    const curO = wasShut ? "0" : getComputedStyle(body).opacity;
     if (wantsOpen) {
-      const wasShut = !d.open;
-      d.open = true;
-      if (wasShut) {
-        body.style.opacity = "0";
-        void body.offsetHeight;
-      }
+      body.style.overflow = "hidden";
+      body.style.height = curH + "px";
+      body.style.opacity = curO;
+      if (wasShut) d.open = true;
+      const target = body.scrollHeight;
+      void body.offsetHeight;
+      body.style.height = target + "px";
       body.style.opacity = "1";
       const settleOpen = () => {
         if (d.open && !closing) {
           disarm();
-          body.style.maxHeight = "";
-          body.style.opacity = "";
+          clearInline();
         }
       };
       onEnd(settleOpen);
       fallback = setTimeout(settleOpen, motionMs(300));
       return;
     }
-    closing = true;                                // close: fade, then flip
+    closing = true;                                // close: fold, then flip
+    body.style.overflow = "hidden";
+    body.style.height = curH + "px";
+    body.style.opacity = curO;
+    void body.offsetHeight;
+    body.style.height = "0px";
     body.style.opacity = "0";
     onEnd(() => { if (closing) { disarm(); seal(); } });
     fallback = setTimeout(() => {                  // a door that can never jam
