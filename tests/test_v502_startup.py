@@ -131,10 +131,9 @@ def test_trust_fingerprint_skips_redundant_rebuild(tmp_path, monkeypatch):
     orig_where = certifi.where
     monkeypatch.setattr(certifi, "where", orig_where)
     for var in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
-        if var in os.environ:
-            monkeypatch.setenv(var, os.environ[var])
-        else:
-            monkeypatch.delenv(var, raising=False)
+        # delenv() on an absent var records nothing, so the direct os.environ
+        # write inside install() would leak; setitem() records NOTSET instead.
+        monkeypatch.setitem(os.environ, var, os.environ.get(var, ""))
     monkeypatch.setenv("SURAVIDL_HOME", str(tmp_path))
     monkeypatch.delenv("SURAVIDL_CA_BUNDLE", raising=False)
     monkeypatch.setattr(trust, "_INSTALL_CACHE", {})

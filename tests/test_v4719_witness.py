@@ -116,7 +116,21 @@ def test_the_merged_bundle_is_certifi_plus_the_platform_store(tmp_path, monkeypa
 
 
 def test_install_points_every_trust_hook_at_the_merge(tmp_path, monkeypatch):
+    import os
+
+    import certifi
+
     from suravidl_engine import trust
+
+    # trust.install() assigns certifi.where and the three *_CA_BUNDLE env
+    # vars directly (it must, at app start), so register them with monkeypatch
+    # first — otherwise the process keeps pointing at this tmp_path bundle
+    # after teardown and every later urllib context dies with
+    # "[X509] PEM lib" (CI's test_jobs_db_never_stores_cookie_values).
+    monkeypatch.setattr(certifi, "where", certifi.where)
+    for var in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.setitem(os.environ, var, os.environ.get(var, ""))
+    monkeypatch.setattr(trust, "_INSTALL_CACHE", {})
 
     base = tmp_path / "certifi.pem"
     base.write_text(_pem("BASE1"), encoding="utf-8")
@@ -127,10 +141,8 @@ def test_install_points_every_trust_hook_at_the_merge(tmp_path, monkeypatch):
 
     dest = trust.install()
     assert dest.is_file()
-    import os
     for var in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
         assert os.environ[var] == str(dest)
-    import certifi
     assert certifi.where() == str(dest), "urllib3/yt-dlp ask certifi directly"
 
 
