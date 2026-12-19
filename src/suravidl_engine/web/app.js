@@ -602,6 +602,7 @@ const STRINGS = { en: {}, id: {
   "no extractor knows this page — open it in the browser, press play, then Scan for the stream": "halaman ini tidak dikenali — buka di browser, tekan play, lalu pakai Scan untuk menangkap stream-nya",
   "the extension, step by step": "ekstensinya, langkah demi langkah",
   "the release zip": "zip rilis",
+  "Chrome Web Store": "Chrome Web Store",
   "this is a TikTok photo post — a slideshow with music, not a video, so there is nothing to download; open it in the browser and Scan — the audio may be catchable": "ini postingan foto TikTok — slideshow berisi musik, bukan video, jadi tidak ada yang bisa diunduh; buka di browser lalu pakai Scan — audionya mungkin bisa ditangkap",
   "no formats found": "format tidak ditemukan",
   "no readout — see the message above": "tidak ada hasil — lihat pesan di atas",
@@ -5642,7 +5643,7 @@ function openFaq() {
 
 /* The two doors the guide's get-it step opens (v0.46.16). */
 const EXT_AMO = "https://addons.mozilla.org/en-US/firefox/addon/suravidl/";
-const EXT_ZIP = "https://github.com/LoLyeah/suravidl/releases/latest/download/suravidl-extension-chrome.zip";
+const EXT_CWS = "https://chromewebstore.google.com/detail/suravidl/akllhdboeienonojebagehplgigjfkep";
 
 /** The guide sheet behind the offer row and the FAQ's extension answers.
  *  A desktop story with a phone footnote — and it says up front that most
@@ -5819,8 +5820,8 @@ function wireWelcome() {
   if (extModal) extModal.onclick = (e) => { if (e.target === extModal) closeModal(extModal); };
   const ff = $("extGetFf");
   if (ff) ff.onclick = () => openExternal(EXT_AMO);
-  const zip = $("extGetChrome");
-  if (zip) zip.onclick = () => openExternal(EXT_ZIP);
+  const cws = $("extGetChrome");
+  if (cws) cws.onclick = () => openExternal(EXT_CWS);
 }
 
 // the tour declares itself a modal dialog, so it must behave like one:

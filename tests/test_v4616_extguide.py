@@ -60,8 +60,8 @@ def test_the_sheet_is_honest_and_optional_first():
 
 def test_get_it_doors_open_the_real_pages():
     assert "addons.mozilla.org/en-US/firefox/addon/suravidl/" in JS
-    assert "releases/latest/download/suravidl-extension-chrome.zip" in JS
-    assert "openExternal(EXT_AMO)" in JS and "openExternal(EXT_ZIP)" in JS
+    assert "chromewebstore.google.com/detail/suravidl/" in JS
+    assert "openExternal(EXT_AMO)" in JS and "openExternal(EXT_CWS)" in JS
 
 
 def test_the_faq_answers_link_to_the_guide():
