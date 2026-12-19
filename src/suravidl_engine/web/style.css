@@ -349,6 +349,10 @@ html[data-host="android"] body::before {
   animation: none !important;
 }
 .hidden { display: none !important; }
+/* the `hidden` ATTRIBUTE must win over any author display too: .field.row is
+   display:flex and was overriding the UA [hidden] rule, leaving the
+   "Remove downloaded copy" row visible on installs with no downloaded copy */
+[hidden] { display: none !important; }
 .mono { font-family: "Martian Mono", ui-monospace, "SF Mono", Menlo, monospace; }
 
 /* one string for screen readers only — the visible design is untouched */

@@ -58,6 +58,28 @@ try:  # yt-dlp's metadata must travel: the v0.43.0 boot compares a staged
 except Exception:  # noqa: BLE001 - the fallback still works without it
     _ytdlp_meta = []
 
+# v0.50.3: the exact bundled yt-dlp version as a tiny data file. In a frozen
+# app importlib.metadata may find a stale dist-info left by an older install
+# (a Windows in-place upgrade kept yt_dlp-2026.10.26.dist-info next to the
+# new 2026.12.12 one and reported 2026.10.26 while the code was already
+# 2026.12.12). bundled_version() reads this stamp first.
+_ytdlp_stamp = []
+try:
+    from importlib.metadata import version as _dist_version
+
+    _ytdlp_stamp_text = _dist_version("yt-dlp")
+except Exception:  # noqa: BLE001 - absence simply leaves the stamp out
+    _ytdlp_stamp_text = ""
+if _ytdlp_stamp_text:
+    try:
+        _stamp_dir = Path(workpath)
+        _stamp_dir.mkdir(parents=True, exist_ok=True)
+        _stamp_path = _stamp_dir / "bundled_ytdlp.txt"
+        _stamp_path.write_text(_ytdlp_stamp_text + "\n", encoding="utf-8")
+        _ytdlp_stamp = [(str(_stamp_path), "suravidl_engine")]
+    except Exception:  # noqa: BLE001 - a missing stamp must not break the build
+        _ytdlp_stamp = []
+
 a = Analysis(
     ["scripts/entry.py"],
     pathex=[str(ROOT / "src")],
@@ -65,7 +87,8 @@ a = Analysis(
     datas=[(str(ROOT / "src" / "suravidl_engine" / "web"),
             "suravidl_engine/web"),
            (str(ROOT / "src" / "suravidl_engine" / "macos_swap.sh"),
-            "suravidl_engine")] + _cffi_datas + _certifi_datas + _ytdlp_meta,
+            "suravidl_engine")] + _cffi_datas + _certifi_datas + _ytdlp_meta
+          + _ytdlp_stamp,
     hiddenimports=["suravidl_engine.__main__", "suravidl_engine.server",
                    "suravidl_engine.boot_trace",
                    "suravidl_engine.desktop_shell",

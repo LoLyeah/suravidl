@@ -53,6 +53,16 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; cause; field report 2026-10-12). A folder has no unpack.
 Source: "dist\suravidl-onedir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; v0.50.3: an in-place upgrade only overwrites what the new version ships,
+; so files that disappeared between releases stayed behind. The old
+; _internal\yt_dlp-<old>.dist-info survived beside the new one and
+; importlib.metadata reported the OLD bundled yt-dlp version (the tab read
+; "2026.10.26 (bundled)" while the code was already 2026.12.12). Wipe the
+; bundled tree before copying the new one; user data lives in
+; %USERPROFILE%\.suravidl and is never part of {app}.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Icons]
 ; start menu shortcut in user programs folder ({userprograms}\suravidl.lnk)
 Name: "{userprograms}\suravidl"; Filename: "{app}\suravidl.exe"

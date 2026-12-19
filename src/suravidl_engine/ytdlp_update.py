@@ -127,10 +127,38 @@ def bundled_version() -> str | None:
     needs PyInstaller's copy_metadata("yt-dlp") for this to answer (see
     suravidl.spec); Chaquopy may not expose distribution metadata at all.
     None simply means "compare by app version instead" (see activate).
+
+    v0.50.3: the frozen build also ships `bundled_ytdlp.txt` — the exact
+    version it packed — and that stamp wins. A Windows in-place upgrade
+    left the previous yt_dlp-*.dist-info beside the new one, so
+    importlib.metadata reported the old 2026.10.26 while the running code
+    was 2026.12.12 (the tab said "2026.10.26 (bundled)" and "Update"
+    answered "already latest (2026.12.12)"). Without a stamp, duplicates
+    are now resolved to the newest, never whichever folder is listed first.
     """
+    try:
+        stamp = Path(__file__).with_name("bundled_ytdlp.txt")
+        text = stamp.read_text(encoding="utf-8").strip()
+        if text:
+            return text
+    except OSError:
+        pass
     try:
         import importlib.metadata as md
 
+        best = None
+        for dist in md.distributions():
+            try:
+                name = str(dist.metadata["Name"] or "")
+                if name.lower().replace("_", "-") != "yt-dlp":
+                    continue
+                v = str(dist.version)
+            except Exception:  # noqa: BLE001 - a broken dist is skipped
+                continue
+            if v and (best is None or is_newer(v, best)):
+                best = v
+        if best:
+            return best
         return md.version("yt-dlp")
     except Exception:  # noqa: BLE001 - absence is a normal outcome here
         return None
