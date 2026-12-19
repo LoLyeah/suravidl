@@ -222,7 +222,10 @@ def test_the_rolling_card_keeps_ten_and_the_retired_stay_retired():
     versions = [e["version"] for e in whatsnew.ENTRIES]
     titles = [e["title"] for e in whatsnew.ENTRIES]
     assert len(versions) == 10
-    assert versions[0] == "0.50.2"
+    assert versions[0] == "0.50.3"
+    # v0.50.3 retired the oldest: "The soundtrack" (0.49.10)
+    assert "0.49.10" not in versions
+    assert "The soundtrack" not in titles
     # v0.50.2 retired the oldest: "The formality" (0.49.9)
     assert "0.49.9" not in versions
     assert "The formality" not in titles

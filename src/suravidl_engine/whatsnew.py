@@ -15,6 +15,17 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.50.3",
+        "title": "The second coat",
+        "items": [
+            "Dialogs and the tutorial now open and close smoothly: closing one mid-open used to snap, and the tour just blinked in and out.",
+            "The FAQ and the first-run tour catch up with the new settings — the ffmpeg check, the Network manual and the startup pass — and answer panels fold open and closed again instead of snapping.",
+            "The ffmpeg row can check for a newer build and update in place, and Settings → Network has a short manual for parallel fragments, retries, speed limit and proxy.",
+            "Windows upgrades no longer leave stale files behind: the yt-dlp tab read 2026.10.26 (bundled) while the app already ran 2026.12.12, so \"Update\" answered \"already latest\".",
+            "Small fixes: the English page can no longer drift from its translation keys, the dialog stack closes only the top card on Escape, and \"Remove downloaded copy\" stays hidden when there is no downloaded copy.",
+        ],
+    },
+    {
         "version": "0.50.2",
         "title": "The head start",
         "items": [
@@ -100,15 +111,6 @@ ENTRIES = [
             "Settings → Authentication → Browser cookies can now be set to auto-detect: the app looks at the browsers on this machine and picks the one actually signed in to the site, not just any browser that holds a cookie for it.",
             "The choice is made per download and follows the session: a browser you sign out of stops being picked, one you sign into starts.",
             "When nothing is signed in anywhere, the download says so plainly instead of failing later as a stranger.",
-        ],
-    },
-    {
-        "version": "0.49.10",
-        "title": "The soundtrack",
-        "items": [
-            "A video sent from the browser extension now arrives with its sound: the page serves picture and audio as two files, and the app joins them into one before the download lands.",
-            "The join copies the streams — nothing is re-encoded — so the file is the one the site served, only whole.",
-            "Without ffmpeg the picture still downloads, and the card says the sound was not joined and that Settings can fetch ffmpeg in one click.",
         ],
     },
 ]

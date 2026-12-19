@@ -8,7 +8,7 @@ job still lands one playable file.
 import inspect
 import pathlib
 
-from suravidl_engine import __version__, jobs
+from suravidl_engine import jobs
 from suravidl_engine.whatsnew import ENTRIES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -17,13 +17,11 @@ POPUP = (ROOT / "extension" / "popup.js").read_text()
 BACKGROUND = (ROOT / "extension" / "background.js").read_text()
 
 
-def test_the_notes_name_this_release():
-    # v0.49.11 took the newest slot; this release's entry stays in the card
-    assert __version__ == "0.50.2"
-    assert ENTRIES[0]["version"] == __version__
-    entry = next(e for e in ENTRIES if e["version"] == "0.49.10")
-    assert entry["title"].lower() == "the soundtrack"
+def test_the_notes_have_moved_past_this_release():
+    # v0.50.3 retired this entry; the behaviour it introduced is pinned below
     assert len(ENTRIES) == 10
+    assert all(e["version"] != "0.49.10" for e in ENTRIES)
+    assert all(e["title"].lower() != "the soundtrack" for e in ENTRIES)
 
 
 def test_the_job_door_carries_the_paired_track():
