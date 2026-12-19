@@ -190,7 +190,7 @@ const STRINGS = { en: {}, id: {
   "Confirm": "Konfirmasi",
   "Container": "Kontainer",
   "Cookies on this device": "Cookie di perangkat ini",
-  "Cookies, tools, updates, appearance — and the yt-dlp tab lists every option the engine takes.": "Cookie, alat, pembaruan, tampilan — dan tab yt-dlp mencantumkan semua opsi yang diterima engine.",
+  "Download folder, ffmpeg, Updates, appearance, cookies and network — and the yt-dlp tab lists every option the engine takes.": "Folder unduhan, ffmpeg, Pembaruan, tampilan, cookie, dan jaringan — dan tab yt-dlp mencantumkan semua opsi yang diterima engine.",
   "Copied": "Tersalin",
   "Copy": "Salin",
   "Curated options": "Opsi terkurasi",
@@ -364,7 +364,7 @@ const STRINGS = { en: {}, id: {
   "Settings holds the rest": "Sisanya ada di Pengaturan",
   "Settings saved": "Pengaturan tersimpan",
   "Settings sections": "Bagian pengaturan",
-  "Settings → General checks for a new release and installs it — Check now, then Get it. The browser extension updates itself through Mozilla once the new version clears review.": "Pengaturan → Umum memeriksa rilis baru dan memasangnya — Cek sekarang, lalu Ambil. Ekstensi browser memperbarui dirinya lewat Mozilla setelah versi baru lolos tinjauan.",
+  "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after the window opens and remembers a fresh “up to date” answer for a few hours; on Linux, it opens the release page instead. The browser extension updates itself through Mozilla once the new version clears review.": "Pengaturan → Umum memeriksa rilis baru dan memasangnya — Cek sekarang, lalu Ambil. Pemeriksaan berjalan beberapa detik setelah jendela terbuka dan mengingat hasil “terbaru” selama beberapa jam; di Linux, tombolnya membuka halaman rilis. Ekstensi browser memperbarui dirinya lewat Mozilla setelah versi baru lolos tinjauan.",
   "Share": "Bagikan",
   "Show": "Tampilkan",
   "Show all": "Tampilkan semua",
@@ -391,7 +391,7 @@ const STRINGS = { en: {}, id: {
   "The armed take rides down here. START begins the download; Studio opens the extra options.": "Pilihan yang aktif ada di sini. MULAI memulai unduhan; Studio membuka opsi tambahan.",
   "The deck fills up here": "Isinya muncul di sini",
   "The extension finds nothing, or says the app isn't running.": "Ekstensi tidak menemukan apa pun, atau bilang aplikasinya tidak berjalan.",
-  "The folder shown at the bottom of the screen — press Open folder next to it. On a phone, finished downloads get Open and Share buttons instead; files land in Gallery (video) or Music (audio) under suravidl.": "Folder yang terlihat di bagian bawah layar — tekan Buka folder di sebelahnya. Di ponsel, unduhan yang selesai punya tombol Buka dan Bagikan; berkasnya masuk ke Gallery (video) atau Music (audio) di dalam suravidl.",
+  "The folder shown at the bottom of the screen — press Open folder next to it. To change it, open Settings → General → Download folder, type a path or press Browse… in the desktop app, then Save; new downloads use it while anything already running keeps the folder it started in. On a phone, finished downloads get Open and Share buttons instead; files land in Gallery (video) or Music (audio) under suravidl.": "Folder yang terlihat di bagian bawah layar — tekan Buka folder di sebelahnya. Untuk mengubahnya, buka Pengaturan → Umum → Folder unduhan, ketik path atau tekan Telusuri… di aplikasi desktop, lalu Simpan; unduhan baru memakainya sementara yang sudah berjalan tetap memakai folder awalnya. Di ponsel, unduhan yang selesai punya tombol Buka dan Bagikan; berkasnya masuk ke Gallery (video) atau Music (audio) di dalam suravidl.",
   "The literal “every feature” switch. Once it is on, the arguments field in the ": "Sakelar “semua fitur” yang sesungguhnya. Setelah menyala, kolom argumen di ",
   "The phone app's browser serves a few known ad networks empty, and some pages notice. In its second row there is an 'ads blocked / ads allowed' switch — flip it and reload. The off-site jump and pop-up guard keeps working either way.": "Browser aplikasi ponsel mengosongkan beberapa jaringan iklan yang dikenal, dan sebagian halaman menyadarinya. Di baris keduanya ada sakelar 'ads blocked / ads allowed' — ubah dan muat ulang. Penjaga lompatan situs dan pop-up tetap bekerja.",
   "The phone app's built-in browser refuses off-site jumps and pop-ups while you hunt for a stream — the page, and the find list, stay put. If a refused hop was one you meant, tap the note on screen to follow it anyway.": "Browser bawaan aplikasi ponsel menolak lompatan ke situs lain dan pop-up saat kamu mencari stream — halamannya, dan daftar temuannya, tetap di tempat. Kalau lompatan yang ditolak itu memang kamu maksud, ketuk catatan di layar untuk tetap mengikutinya.",
@@ -988,7 +988,28 @@ const STRINGS = { en: {}, id: {
   "update available: {version}": "pembaruan tersedia: {version}",
   "Update ({size})": "Perbarui ({size})",
   "newer build available: {version} — it comes with a suravidl update":
-    "build lebih baru tersedia: {version} — hadir lewat pembaruan suravidl"
+    "build lebih baru tersedia: {version} — hadir lewat pembaruan suravidl",
+  "How do I install or update ffmpeg?":
+    "Bagaimana cara memasang atau memperbarui ffmpeg?",
+  "ffmpeg joins separate picture and sound into one file (and handles audio conversions). The phone app already ships it; on desktop, Settings → General → ffmpeg shows Download (~25 MB) when it is missing. Once installed, Check now asks whether a newer build is out, Update installs a newer build this app can verify, and Remove deletes only the app's own copy (a system ffmpeg is left untouched). Only builds verified against their fingerprint are installed.":
+    "ffmpeg menggabungkan gambar dan suara yang terpisah menjadi satu berkas (dan menangani konversi audio). Aplikasi ponsel sudah menyertakannya; di desktop, Pengaturan → Umum → ffmpeg menampilkan Unduh (~25 MB) saat belum terpasang. Setelah terpasang, Cek sekarang menanyakan apakah ada build lebih baru, Perbarui memasang build lebih baru yang bisa diverifikasi aplikasi ini, dan Hapus hanya menghapus salinan milik aplikasi (ffmpeg sistem tidak disentuh). Hanya build yang lolos pemeriksaan sidik jarinya yang dipasang.",
+  "What do the Network settings do?":
+    "Apa fungsi pengaturan Jaringan?",
+  "Settings → Network holds Parallel fragments (pieces fetched at once for HLS/DASH streams; 1 is safest), Retries (tries again on a flaky connection), Speed limit (e.g. 500K or 2M; blank = unlimited) and Proxy (http:// or socks5://; blank = direct). The ? beside “What these do” opens the full manual; saved changes apply to downloads that start afterwards.":
+    "Pengaturan → Jaringan berisi Fragmen paralel (bagian yang diambil sekaligus untuk stream HLS/DASH; 1 paling aman), Percobaan ulang (mencoba lagi di koneksi tidak stabil), Batas kecepatan (mis. 500K atau 2M; kosong = tanpa batas), dan Proksi (http:// atau socks5://; kosong = langsung). Tanda ? di samping “Apa fungsi ini” membuka panduan lengkapnya; perubahan yang disimpan berlaku untuk unduhan yang mulai sesudahnya.",
+  "The window appears before the app is ready — is that normal?":
+    "Jendela muncul sebelum aplikasi siap — apakah itu normal?",
+  "Yes: the window opens straight away while the engine starts behind it, so a second of the app's name on your theme background is expected (on a Mac, the app also no longer unpacks itself on every launch). If the engine ever fails to start, the window shows the reason instead of sitting blank.":
+    "Ya: jendela langsung terbuka sementara engine menyala di belakangnya, jadi tampilan singkat nama aplikasi di atas latar temamu itu wajar (di Mac, aplikasi juga tidak lagi membongkar dirinya setiap kali dibuka). Jika engine gagal menyala, jendela akan menampilkan alasannya alih-alih diam kosong.",
+  "Choose your download folder": "Pilih folder unduhanmu",
+  "Type a path or press Browse… in the desktop app, then Save. New downloads use it right away; anything already running finishes where it started.":
+    "Ketik path atau tekan Telusuri… di aplikasi desktop, lalu Simpan. Unduhan baru langsung memakainya; yang sudah berjalan selesai di folder awalnya.",
+  "ffmpeg joins picture and sound": "ffmpeg menggabungkan gambar dan suara",
+  "On desktop, Download fetches a verified build (~25 MB) when missing; Check now, Update and Remove manage the app's own copy without touching a system ffmpeg.":
+    "Di desktop, Unduh mengambil build terverifikasi (~25 MB) saat belum ada; Cek sekarang, Perbarui, dan Hapus mengelola salinan aplikasi tanpa menyentuh ffmpeg sistem.",
+  "Network controls, explained": "Penjelasan kontrol jaringan",
+  "Parallel fragments, Retries, Speed limit and Proxy live here — press ? for the full manual on what each dial changes.":
+    "Fragmen paralel, Percobaan ulang, Batas kecepatan, dan Proksi ada di sini — tekan ? untuk panduan lengkap fungsi masing-masing."
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -5555,7 +5576,7 @@ function GALLERY() {
    on purpose — nothing in here should need a manual. */
 const FAQ = [
   ["Where do my downloads go?",
-   "The folder shown at the bottom of the screen — press Open folder next to it. On a phone, finished downloads get Open and Share buttons instead; files land in Gallery (video) or Music (audio) under suravidl."],
+   "The folder shown at the bottom of the screen — press Open folder next to it. To change it, open Settings → General → Download folder, type a path or press Browse… in the desktop app, then Save; new downloads use it while anything already running keeps the folder it started in. On a phone, finished downloads get Open and Share buttons instead; files land in Gallery (video) or Music (audio) under suravidl."],
   ["A link says 'unsupported URL'. What now?",
    "Some pages cannot hand a plain link over. Play it in your browser for a second: the extension (on desktop) or the browser offer right here catches the stream, and you pick the quality here before anything downloads.",
    { label: "the extension, step by step", open: openExtGuide }],
@@ -5572,12 +5593,18 @@ const FAQ = [
    { label: "the extension, step by step", open: openExtGuide }],
   ["A site won't offer 1080p or 4K.",
    "That is the site, not the app: some pages publish only up to a certain quality, or as separate video and audio streams — suravidl merges separate streams automatically."],
+  ["How do I install or update ffmpeg?",
+   "ffmpeg joins separate picture and sound into one file (and handles audio conversions). The phone app already ships it; on desktop, Settings → General → ffmpeg shows Download (~25 MB) when it is missing. Once installed, Check now asks whether a newer build is out, Update installs a newer build this app can verify, and Remove deletes only the app's own copy (a system ffmpeg is left untouched). Only builds verified against their fingerprint are installed."],
   ["A link or a direct stream — which one do I paste?",
    "Links go through the full lookup (playlists, subtitles, chapters and all). A direct mp4/m3u8 address skips the lookup, for anything already playing in front of you."],
   ["A download failed — how do I see why?",
    "Turn Verbose log on in the yt-dlp tab, let the job run again, then press View log: the last lines yt-dlp said are there, ready to copy. The log lives in memory only — it dies with the app."],
+  ["What do the Network settings do?",
+   "Settings → Network holds Parallel fragments (pieces fetched at once for HLS/DASH streams; 1 is safest), Retries (tries again on a flaky connection), Speed limit (e.g. 500K or 2M; blank = unlimited) and Proxy (http:// or socks5://; blank = direct). The ? beside “What these do” opens the full manual; saved changes apply to downloads that start afterwards."],
   ["How do I update?",
-   "Settings → General checks for a new release and installs it — Check now, then Get it. The browser extension updates itself through Mozilla once the new version clears review."],
+   "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after the window opens and remembers a fresh “up to date” answer for a few hours; on Linux, it opens the release page instead. The browser extension updates itself through Mozilla once the new version clears review."],
+  ["The window appears before the app is ready — is that normal?",
+   "Yes: the window opens straight away while the engine starts behind it, so a second of the app's name on your theme background is expected (on a Mac, the app also no longer unpacks itself on every launch). If the engine ever fails to start, the window shows the reason instead of sitting blank."],
 ];
 
 function buildFaqList() {
@@ -5648,7 +5675,13 @@ const TOUR = [
   { sel: "#binsRail", title: "Filed takes",
     body: "Finished downloads land in this rail — click one to play it." },
   { tab: "settings", sel: "#settingsTabs", title: "Settings holds the rest",
-    body: "Cookies, tools, updates, appearance — and the yt-dlp tab lists every option the engine takes." },
+    body: "Download folder, ffmpeg, Updates, appearance, cookies and network — and the yt-dlp tab lists every option the engine takes." },
+  { tab: "settings", subtab: "general", sel: "#setDir", title: "Choose your download folder",
+    body: "Type a path or press Browse… in the desktop app, then Save. New downloads use it right away; anything already running finishes where it started." },
+  { tab: "settings", subtab: "general", sel: "#ffmpegField", title: "ffmpeg joins picture and sound",
+    body: "On desktop, Download fetches a verified build (~25 MB) when missing; Check now, Update and Remove manage the app's own copy without touching a system ffmpeg." },
+  { tab: "settings", subtab: "network", sel: "#netHelp", title: "Network controls, explained",
+    body: "Parallel fragments, Retries, Speed limit and Proxy live here — press ? for the full manual on what each dial changes." },
   { tab: "download", sel: ".footrow", title: "Questions live down here",
     body: "FAQ has the common answers; this tour replays from the same row whenever you like." },
 ];
@@ -5697,6 +5730,7 @@ function tourShow(animateStep = false) {
   const step = TOUR[TOUR_STEP];
   if (!step || !TOUR_ON) return;
   if (step.tab) showTab(step.tab);
+  if (step.subtab) showSettingsTab(step.subtab);
   $("tourTitle").textContent = t(step.title);
   $("tourBody").textContent = t(step.body);
   $("tourCount").textContent = t("{i} of {n}", { i: TOUR_STEP + 1, n: TOUR.length });
