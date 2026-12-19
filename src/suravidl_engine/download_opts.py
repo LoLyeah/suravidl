@@ -471,6 +471,24 @@ def short_id(value) -> str:
         return v
     return hashlib.sha256(v.encode("utf-8")).hexdigest()[:_SHORT_ID_HEX]
 
+
+def generic_url_id(url: str) -> str:
+    """Stable 12-hex digest of a direct-media URL's origin + path.
+
+    Strips query and fragment so rotating CDN signatures (?token=…, ?e=…)
+    keep the same id across retries and duplicate checks, while distinct
+    paths (/v1/video.mp4 vs /v2/video.mp4, /a/index.m3u8 vs /b/index.m3u8)
+    get distinct ids instead of repeating the basename.
+    """
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    parsed = urlparse(raw)
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    canonical = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path}"
+    return short_id(canonical)  # always contains "://", so always 12-hex
+
 _RATE_RE = re.compile(r"^\d+(?:\.\d+)?[kKmMgG]?$")
 _SUFFIX = {"k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}
 

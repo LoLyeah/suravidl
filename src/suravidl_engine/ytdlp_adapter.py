@@ -18,7 +18,7 @@ from yt_dlp.postprocessor.ffmpeg import (
 )
 from yt_dlp.utils import replace_extension
 
-from .download_opts import short_id
+from .download_opts import generic_url_id, short_id
 
 
 # ---- covers that arrive without a usable name (v0.45.6) --------------------
@@ -381,21 +381,40 @@ def _deliver_notice(owner, info, note: str) -> None:
 
 
 class ShortIdPP(yt_dlp.postprocessor.PostProcessor):
-    """A filename id must be a tag, not a paragraph (v0.46.18).
+    """A filename id must be a tag, not a paragraph (v0.46.18) or a repeat.
 
     Some extractors hand the whole signed URL back as the id — HLS
     "master" playlists are the field case (`master.m3u8?token=…`, which
     made a 70+ character name). `pre_process` runs BEFORE the output name
-    is computed (process_info calls it at YoutubeDL.py:3359, right above
-    `prepare_filename`), so the id is normalized here and every naming
-    path downstream — the template, the skip escape, the remux guard —
-    sees the short form. Compact ids pass verbatim; the rewrite is
+    is computed (process_video_result calls it before `prepare_filename`),
+    so the id is normalized here and every naming path downstream — the
+    template, the skip escape, the remux guard, `names.looks_opaque` — sees
+    the short form. For yt-dlp's Generic extractor, a compact id comes from
+    the URL basename (repeating the title and colliding across different
+    paths like `/v1/video.mp4` vs `/v2/video.mp4`), so it is replaced with
+    a stable 12-hex digest of the canonical source URL (query/fragment
+    stripped). Non-Generic compact ids pass verbatim; the rewrite is
     deterministic, so the same video always wears the same tag.
     """
 
     def run(self, info):
         try:
             if isinstance(info, dict) and info.get("id"):
+                raw = str(info["id"])
+                compact = short_id(raw)
+                if (compact == raw
+                        and info.get("extractor_key") == "Generic"
+                        and not info.get("__sv_short_id_done")):
+                    params = getattr(self._downloader, "params", None) or {}
+                    src = (params.get("__sv_source_url")
+                           or info.get("webpage_url")
+                           or info.get("original_url")
+                           or info.get("url") or "")
+                    derived = generic_url_id(src)
+                    if derived:
+                        info["id"] = derived
+                        info["__sv_short_id_done"] = True
+                        return [], info
                 info["id"] = short_id(info["id"])
         except Exception:  # noqa: BLE001 — a naming nicety is never fatal
             pass

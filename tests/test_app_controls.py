@@ -96,8 +96,10 @@ def test_reveal_desktop_only_and_calls_action(tmp_path):
         calls = []
         actions = {"reveal": calls.append}
         c = TestClient(make_app(tmp_path / "desk", desktop_actions=actions))
-        job = c.post("/jobs", headers=AUTH,
-                     json={"url": f"http://127.0.0.1:{srv.server_address[1]}/tiny.mp4"}).json()
+        from suravidl_engine.download_opts import generic_url_id
+
+        url = f"http://127.0.0.1:{srv.server_address[1]}/tiny.mp4"
+        job = c.post("/jobs", headers=AUTH, json={"url": url}).json()
         deadline = time.time() + 30
         while time.time() < deadline:
             if c.get(f"/jobs/{job['id']}", headers=AUTH).json()["status"] == "completed":
@@ -105,7 +107,7 @@ def test_reveal_desktop_only_and_calls_action(tmp_path):
             time.sleep(0.2)
         r = c.post(f"/jobs/{job['id']}/reveal", headers=AUTH)
         assert r.status_code == 200
-        assert calls and calls[0].endswith("tiny [tiny].mp4")
+        assert calls and calls[0].endswith(f"tiny [{generic_url_id(url)}].mp4")
     finally:
         srv.shutdown()
 
@@ -118,8 +120,10 @@ def test_reveal_on_complete(tmp_path):
         actions = {"reveal": revealed.append}
         c = TestClient(make_app(tmp_path, desktop_actions=actions))
         c.post("/settings", headers=AUTH, json={"open_dir_on_complete": True})
-        job = c.post("/jobs", headers=AUTH,
-                     json={"url": f"http://127.0.0.1:{srv.server_address[1]}/tiny.mp4"}).json()
+        from suravidl_engine.download_opts import generic_url_id
+
+        url = f"http://127.0.0.1:{srv.server_address[1]}/tiny.mp4"
+        job = c.post("/jobs", headers=AUTH, json={"url": url}).json()
         deadline = time.time() + 30
         while time.time() < deadline:
             status = c.get(f"/jobs/{job['id']}", headers=AUTH).json()["status"]
@@ -130,6 +134,6 @@ def test_reveal_on_complete(tmp_path):
         deadline = time.time() + 5
         while not revealed and time.time() < deadline:
             time.sleep(0.05)
-        assert revealed and revealed[0].endswith("tiny [tiny].mp4")
+        assert revealed and revealed[0].endswith(f"tiny [{generic_url_id(url)}].mp4")
     finally:
         srv.shutdown()

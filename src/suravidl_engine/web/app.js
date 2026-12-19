@@ -942,8 +942,25 @@ const STRINGS = { en: {}, id: {
   "the video's title": "judul video",
   "who posted it": "siapa yang mengunggahnya",
   "the channel, when the site names one": "kanal, kalau situs menyebutkannya",
-  "the site's own id — what keeps two videos with the same title apart":
-    "id dari situs — inilah yang membedakan dua video berjudul sama",
+  "the site's own id (or a short hash for direct links) — what keeps two videos with the same title apart":
+    "id dari situs (atau hash pendek untuk tautan langsung) — inilah yang membedakan dua video berjudul sama",
+  "Preview:": "Pratinjau:",
+  "If two videos share this name, the id is added before the extension.":
+    "Jika dua video memakai nama yang sama, id akan disisipkan sebelum ekstensi.",
+  "Not in the sample: {fields} — filled only when the site provides it.":
+    "Tidak ada di contoh: {fields} — hanya terisi jika situs menyediakannya.",
+  "Cannot be empty — Save will reject a blank template.":
+    "Tidak boleh kosong — Simpan akan menolak templat kosong.",
+  "Must contain %(ext)s for the file extension.":
+    "Harus menyertakan %(ext)s untuk ekstensi file.",
+  "Template is too long (max 200 characters).":
+    "Templat terlalu panjang (maks 200 karakter).",
+  "Use '/' for folders, not '\\'.":
+    "Gunakan '/' untuk folder, bukan '\\'.",
+  "Must be a relative path — remove the leading '/'.":
+    "Harus berupa jalur relatif — hapus '/' di awal.",
+  "Folder segments cannot be empty, '..', or a drive letter.":
+    "Bagian folder tidak boleh kosong, '..', atau huruf drive.",
   "the file extension (required)": "ekstensi file (wajib)",
   "the date it was posted, as YYYYMMDD": "tanggal unggah, format YYYYMMDD",
   "the picture size, like 1920x1080": "ukuran gambar, misalnya 1920x1080",
@@ -1927,6 +1944,7 @@ function relabelUI() {
       ? t("Show details") : t("Hide details");
   }
   if (refreshStorageInfo) refreshStorageInfo();
+  if (typeof renderTemplatePreview === "function") renderTemplatePreview();
   const fm = $("folderModal");
   if (fm && !fm.classList.contains("hidden")) openFolderSheet();
   if (TOUR_ON) tourShow();
@@ -6335,6 +6353,7 @@ async function loadSettings() {
     renderDefaultPreset();
     markSwatches(CURRENT);
     markSettingsDirty(false);   // the form now mirrors the server
+    renderTemplatePreview();
   } catch (e) {
     toast(t("could not load settings: {msg}", { msg: e.message }), "bad");
   }
@@ -6938,7 +6957,7 @@ const TPL_HELP = [
   ["%(title)s", "the video's title"],
   ["%(uploader)s", "who posted it"],
   ["%(channel)s", "the channel, when the site names one"],
-  ["%(id)s", "the site's own id — what keeps two videos with the same title apart"],
+  ["%(id)s", "the site's own id (or a short hash for direct links) — what keeps two videos with the same title apart"],
   ["%(ext)s", "the file extension (required)"],
   ["%(upload_date)s", "the date it was posted, as YYYYMMDD"],
   ["%(resolution)s", "the picture size, like 1920x1080"],
@@ -7014,6 +7033,152 @@ function wireHelp(btnId, boxId, fill) {
 wireHelp("tplHelp", "tplHelpBox", fillTemplateHelp);
 wireHelp("netHelp", "netHelpBox", fillNetworkHelp);
 wireMotionNote();
+
+/* ---------- live filename preview ---------- */
+const TPL_DEFAULT = "%(title).100B [%(id)s].%(ext)s";
+const TPL_LIMITS = { short: 60, standard: 100, long: 180, none: 0 };
+const TPL_SAMPLE = {
+  title: "How to make crusty sourdough bread at home — full step by step beginner guide with fermentation schedule and baking tips", // 122 UTF-8 bytes
+  uploader: "Baker Studio",
+  channel: "Baker Studio",
+  id: "dQw4w9WgXcQ",
+  ext: "mp4",
+  upload_date: "20261220",
+  resolution: "1920x1080",
+  duration: "754",
+  playlist_index: "01",
+  playlist_title: "Baking Basics",
+  webpage_url_domain: "youtube.com",
+};
+
+function cutUtf8Bytes(str, limit) {
+  const s = String(str == null ? "" : str);
+  if (!limit || limit <= 0) return s;
+  let used = 0;
+  let out = "";
+  for (const ch of Array.from(s)) {
+    const cp = ch.codePointAt(0);
+    const size = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+    if (used + size > limit) break;
+    out += ch;
+    used += size;
+  }
+  return out.replace(/[ .]+$/g, "");
+}
+
+function previewFilename(template, lengthKey = "standard", subfolders = "off", container = "auto") {
+  const bad = (noteKey) => ({
+    ok: false, state: "bad", preview: "", unknown: [], hasId: false,
+    noteKey, noteVars: null,
+  });
+  const raw = String(template == null ? "" : template).trim();
+  if (!raw) return bad("Cannot be empty — Save will reject a blank template.");
+  if (raw.length > 200) return bad("Template is too long (max 200 characters).");
+  if (raw.includes("\\") || raw.includes("\0")) return bad("Use '/' for folders, not '\\'.");
+  if (raw.startsWith("/")) return bad("Must be a relative path — remove the leading '/'.");
+  for (const segment of raw.split("/")) {
+    if (segment === "" || segment === "." || segment === "..") {
+      return bad("Folder segments cannot be empty, '..', or a drive letter.");
+    }
+    if (segment.length >= 2 && segment[1] === ":" && /^[A-Za-z]$/.test(segment[0])) {
+      return bad("Folder segments cannot be empty, '..', or a drive letter.");
+    }
+  }
+  if (!raw.includes("%(ext)s")) return bad("Must contain %(ext)s for the file extension.");
+
+  const limit = Object.prototype.hasOwnProperty.call(TPL_LIMITS, lengthKey)
+    ? TPL_LIMITS[lengthKey] : TPL_LIMITS.standard;
+  const sample = Object.assign({}, TPL_SAMPLE, {
+    title: cutUtf8Bytes(TPL_SAMPLE.title, limit),
+  });
+  if (container && container !== "auto") sample.ext = String(container);
+
+  let effective = raw;
+  if (raw === TPL_DEFAULT) {
+    effective = (limit ? `%(title).${limit}B` : "%(title)s") + " [%(id)s].%(ext)s";
+  }
+  if (subfolders === "site") effective = "%(webpage_url_domain)s/" + effective;
+  else if (subfolders === "playlist") effective = "%(playlist_title&{}/|)s" + effective;
+
+  const tokenRe = /%%|%\(([a-zA-Z0-9_]+)(?:&([^|)]*)\|([^)]*))?\)(?:\.(\d+)([Bs])|[-+ #0]*\d*([a-zA-Z]))/g;
+  const unknown = [];
+  let hasId = false;
+  raw.replace(tokenRe, (m, name) => {
+    if (name === "id") hasId = true;
+    return m;
+  });
+
+  const preview = effective.replace(tokenRe, (m, name, trueFmt, falseFmt, width, unit) => {
+    if (m === "%%") return "%";
+    if (!Object.prototype.hasOwnProperty.call(sample, name)) {
+      if (!unknown.includes(name)) unknown.push(name);
+      return m;
+    }
+    let val = String(sample[name]);
+    if (trueFmt !== undefined) {
+      return val ? trueFmt.replace(/\{\}/g, val) : (falseFmt || "");
+    }
+    if (width !== undefined) {
+      const n = Number(width);
+      if (unit === "B") val = cutUtf8Bytes(val, n);
+      else if (unit === "s") val = Array.from(val).slice(0, n).join("");
+    }
+    return val;
+  });
+
+  if (unknown.length > 0) {
+    return {
+      ok: true, state: "warn", preview, unknown, hasId,
+      noteKey: "Not in the sample: {fields} — filled only when the site provides it.",
+      noteVars: { fields: unknown.map((k) => `%(${k})s`).join(", ") },
+    };
+  }
+  if (!hasId) {
+    return {
+      ok: true, state: "ok", preview, unknown, hasId,
+      noteKey: "If two videos share this name, the id is added before the extension.",
+      noteVars: null,
+    };
+  }
+  return { ok: true, state: "ok", preview, unknown, hasId, noteKey: "", noteVars: null };
+}
+
+function renderTemplatePreview() {
+  const box = $("tplPreview");
+  const out = $("tplPreviewOut");
+  const note = $("tplPreviewNote");
+  const tpl = $("setTemplate");
+  if (!box || !out || !note || !tpl) return;
+  const lenSel = $("setNameLength");
+  const subSel = $("setSubfolders");
+  const conSel = $("setContainer");
+  const res = previewFilename(
+    tpl.value,
+    lenSel ? lenSel.value : "standard",
+    subSel ? subSel.value : "off",
+    conSel ? conSel.value : "auto"
+  );
+  box.classList.toggle("is-bad", res.state === "bad");
+  box.classList.toggle("is-warn", res.state === "warn");
+  out.textContent = res.preview;
+  out.classList.toggle("hidden", !res.preview);
+  if (res.noteKey) {
+    note.textContent = res.noteVars ? t(res.noteKey, res.noteVars) : t(res.noteKey);
+    note.classList.remove("hidden");
+  } else {
+    note.textContent = "";
+    note.classList.add("hidden");
+  }
+}
+
+{
+  const tpl = $("setTemplate");
+  if (tpl) tpl.addEventListener("input", renderTemplatePreview);
+  for (const id of ["setNameLength", "setSubfolders", "setContainer"]) {
+    const ctrl = $(id);
+    if (ctrl) ctrl.addEventListener("change", renderTemplatePreview);
+  }
+}
 
 /** The settings form as an API payload — ONE builder, two readers: Save
  *  posts it, and the preset diff reads it, so "the current settings" means

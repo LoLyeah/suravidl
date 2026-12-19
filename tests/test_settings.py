@@ -99,8 +99,10 @@ def test_download_dir_change_applies_to_new_jobs(tmp_path, fixture_server):
     c = TestClient(make_app(tmp_path))
     new_dir = tmp_path / "moved"
     c.post("/settings", headers=AUTH, json={"download_dir": str(new_dir)})
-    job = c.post("/jobs", headers=AUTH,
-                 json={"url": f"{fixture_server}/tiny.mp4"}).json()
+    from suravidl_engine.download_opts import generic_url_id
+
+    url = f"{fixture_server}/tiny.mp4"
+    job = c.post("/jobs", headers=AUTH, json={"url": url}).json()
     deadline = time.time() + 30
     while time.time() < deadline:
         j = c.get(f"/jobs/{job['id']}", headers=AUTH).json()
@@ -109,7 +111,7 @@ def test_download_dir_change_applies_to_new_jobs(tmp_path, fixture_server):
         time.sleep(0.2)
     assert j["status"] == "completed", j
     assert str(new_dir) in j["filepath"]
-    assert (new_dir / "tiny [tiny].mp4").exists()
+    assert (new_dir / f"tiny [{generic_url_id(url)}].mp4").exists()
 
 
 def test_max_concurrent_change_applies_live(tmp_path):

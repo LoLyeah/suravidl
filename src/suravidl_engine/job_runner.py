@@ -253,6 +253,10 @@ def build_execute_opts(mgr, job: dict, target_dir: Path,
     # copy — it is how a fixed/caveat note reaches the card when the
     # returned info dict cannot carry it (see ytdlp_adapter._deliver_notice)
     opts["__sv_notices_out"] = []
+    # Stable source URL for GenericIE id hashing — obfuscated HLS streams run
+    # through an ephemeral 127.0.0.1:<port>/master.m3u8 proxy, whose port
+    # changes on every retry.
+    opts["__sv_source_url"] = job.get("url") or ""
     return opts, notices
 
 

@@ -653,6 +653,27 @@ main { display: block; padding: 18px 20px 110px; }
 }
 .tplfield > .muted.small { display: block; margin-top: 7px; }
 .tplfield > .muted.small code { overflow-wrap: anywhere; }
+/* live filename preview below the template box */
+.tpl-preview {
+  margin-top: 7px; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--line-soft);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px;
+  font-size: 12px;
+}
+.tpl-preview-lbl { color: var(--muted); flex-shrink: 0; }
+.tpl-preview-out {
+  font-family: "Martian Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.5px; color: var(--text); overflow-wrap: anywhere;
+}
+.tpl-preview-note {
+  flex-basis: 100%; font-size: 11.5px; color: var(--muted); margin-top: 2px;
+}
+.tpl-preview.is-bad { border-color: var(--err-line); background: var(--err-bg); }
+.tpl-preview.is-bad .tpl-preview-out,
+.tpl-preview.is-bad .tpl-preview-note { color: var(--err); }
+.tpl-preview.is-warn { border-color: var(--warn-line); }
+.tpl-preview.is-warn .tpl-preview-note { color: var(--warn); }
 /* a field's own manual: the label row holds the "?" that opens it (v0.49.16) */
 .lblrow { display: flex; align-items: baseline; gap: 8px; }
 .lblrow .lbl { margin-bottom: 6px; }
