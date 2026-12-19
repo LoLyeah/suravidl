@@ -15,6 +15,15 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.50.4",
+        "title": "The frost",
+        "items": [
+            "Opening any dialog — FAQ, quit confirmation, player, folder, log — now shows the frosted glass at full strength from the first frame, with no split-second flash of the page behind through the panel.",
+            "Closing a dialog fades the card only, so the glass keeps its blur all the way out, and the first-run tour's shade follows the same rule.",
+            "The startup update check asks every launch again: a release published since your last check is offered at once, not hidden by a cached \"up to date\" answer for six hours; Skip and Later still hold.",
+        ],
+    },
+    {
         "version": "0.50.3",
         "title": "The second coat",
         "items": [
@@ -102,15 +111,6 @@ ENTRIES = [
             "Settings → Media has a File name length choice now: Short, Standard, Long or No limit. The title is cut by characters people can see, never through the middle of a CJK character or an emoji.",
             "A title that is only a long token — the wall of letters some sites hand back — is replaced with who posted it and the date, so the file is readable in Finder and sorts by time.",
             "The video's own id still rides at the end of the name, so two downloads never overwrite each other.",
-        ],
-    },
-    {
-        "version": "0.49.11",
-        "title": "The match",
-        "items": [
-            "Settings → Authentication → Browser cookies can now be set to auto-detect: the app looks at the browsers on this machine and picks the one actually signed in to the site, not just any browser that holds a cookie for it.",
-            "The choice is made per download and follows the session: a browser you sign out of stops being picked, one you sign into starts.",
-            "When nothing is signed in anywhere, the download says so plainly instead of failing later as a stranger.",
         ],
     },
 ]
