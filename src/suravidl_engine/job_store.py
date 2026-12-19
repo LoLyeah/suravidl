@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 DISK_FLOOR_BYTES = 300 * 1024 * 1024
 
 # Bumped when the migration block in `init_db` changes shape.
-SCHEMA_VERSION = 2   # raised at v0.45.26: dbs stamped 1 need the replaced_by ALTER to run
+SCHEMA_VERSION = 3   # raised at v0.45.26: dbs stamped 1 need the replaced_by ALTER to run
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -394,13 +394,14 @@ def init_db(con: sqlite3.Connection, db_path: str, *, jobs_out: dict,
             # the .part bytes behind an expired CDN URL
             con.execute(
                 "ALTER TABLE jobs ADD COLUMN page_url TEXT")
+        scrubbed = False
         if version < SCHEMA_VERSION:
-            # raise the stamp for carried-forward databases (1 -> 2
-            # at v0.45.26); the gate stays for future versioned
-            # steps, which now cannot be the only home of a column
+            # scrub cookie values persisted by earlier versions once per bump
+            scrubbed = scrub_persisted_cookies(con)
+            # raise the stamp for carried-forward databases; the gate stays
+            # for future versioned steps, which cannot be the only home of a
+            # column
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        # scrub cookie values persisted by earlier versions
-        scrubbed = scrub_persisted_cookies(con)
         # crash recovery: anything active when we died is interrupted
         con.execute(
             "UPDATE jobs SET status='interrupted', "
@@ -430,7 +431,10 @@ def init_db(con: sqlite3.Connection, db_path: str, *, jobs_out: dict,
                 except OSError:
                     pass
     for row in con.execute("SELECT * FROM jobs"):
-        jobs_out[row["id"]] = row_to_job_fn(row)
+        if row_to_job_fn is row_to_job:
+            jobs_out[row["id"]] = row_to_job(row, stat_size_fn=lambda _: None)
+        else:
+            jobs_out[row["id"]] = row_to_job_fn(row)
         persisted_ids.add(row["id"])
 
 

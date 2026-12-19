@@ -20,7 +20,7 @@ jobs:
               suravidl-windows-x64.exe
               suravidl-windows-x64-setup.exe
           - os: macos-15
-            binary: suravidl
+            binary: suravidl.app/Contents/MacOS/suravidl
             files: |
               suravidl-macos-arm64.dmg
               suravidl-macos-arm64.zip
@@ -31,7 +31,11 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install deps
+        if: matrix.os != 'macos-15'
         run: pip install . pyinstaller pystray pillow pywebview "curl_cffi>=0.16,<0.17"
+      - name: Install deps (macOS)
+        if: matrix.os == 'macos-15'
+        run: pip install . pyinstaller pywebview "curl_cffi>=0.16,<0.17"
       - name: Build macOS app icon
         if: matrix.os == 'macos-15'
         run: |
@@ -52,7 +56,6 @@ jobs:
       - name: Ad-hoc sign (macOS arm64 needs it to run)
         if: matrix.os == 'macos-15'
         run: |
-          codesign --force -s - dist/suravidl
           codesign --force -s - --deep dist/suravidl.app
       - name: Smoke test frozen binary
         env:
@@ -69,7 +72,6 @@ jobs:
               ./scripts/build_appimage.sh dist/suravidl suravidl-linux-x64.AppImage
               ;;
             macos-15)
-              cp dist/suravidl suravidl-macos-arm64
               mkdir -p dmg_stage
               cp -R dist/suravidl.app dmg_stage/
               ln -s /Applications dmg_stage/Applications

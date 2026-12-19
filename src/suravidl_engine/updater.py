@@ -11,8 +11,6 @@ import threading
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-import yt_dlp
-
 from .net import ssl_context
 
 DEFAULT_REPO = "LoLyeah/suravidl"
@@ -127,6 +125,8 @@ def self_update(db_path=None) -> dict:
     from PyPI, verifies it, and stages it as the shadow copy that applies
     from the next start — see suravidl_engine/ytdlp_update.py.
     """
+    import yt_dlp
+
     before = yt_dlp.version.__version__
     if not updates_possible():
         from . import ytdlp_update
@@ -255,7 +255,7 @@ def _set_state(**fields) -> dict:
 
 
 def _updates_dir() -> Path:
-    from .api import default_cache_dir
+    from .server import default_cache_dir
     return default_cache_dir() / "updates"
 
 

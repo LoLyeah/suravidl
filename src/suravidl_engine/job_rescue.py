@@ -15,7 +15,6 @@ from .job_intents import (
     _is_disk_error,
     _is_expiry_error,
 )
-from .ytdlp_adapter import fetch_range_bytes, was_skipped_existing
 
 log = logging.getLogger("suravidl.jobs")
 
@@ -39,6 +38,8 @@ def _tail_matches(part: Path, url: str, opts: dict,
             tail = fh.read(n)
         if len(tail) != n:
             return False
+        from .ytdlp_adapter import fetch_range_bytes
+
         got = fetch_range_bytes(url, start, size - 1, opts,
                                 ydl_factory=ydl_factory,
                                 expect_status=206)
@@ -341,6 +342,8 @@ def escape_namesake(opts: dict, existing: str, info: dict, job: dict,
     if info2.get("_type") == "playlist" or not info2.get("requested_downloads"):
         return None
     req2 = (info2.get("requested_downloads") or [{}])[0]
+    from .ytdlp_adapter import was_skipped_existing
+
     if was_skipped_existing(req2):
         return None                 # the variant is taken too — skip stands
     landed = Path(str(req2.get("filepath") or info2.get("filepath") or ""))

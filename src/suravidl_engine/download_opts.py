@@ -22,8 +22,6 @@ from urllib.parse import urlparse
 
 from .cut import ffmpeg_exe      # one resolver for the whole engine (v0.47.12)
 
-from yt_dlp.utils import download_range_func
-
 SUBTITLE_MODES = ("off", "sidecar", "embed")
 
 # Encoder capability of the ffmpeg this engine will actually run, per
@@ -718,7 +716,7 @@ def build_download_opts(settings: dict, download_dir, archive_path=None,
         # yt-dlp's download_range_func takes SECONDS (its CLI parses the
         # "mm:ss" text into floats first) — passing the text makes the
         # downloader die with "Unknown format code 'f'" (v0.22.0)
-        from yt_dlp.utils import parse_duration
+        from yt_dlp.utils import download_range_func, parse_duration
 
         start, end = parse_sections(sections)
         opts["download_ranges"] = download_range_func(

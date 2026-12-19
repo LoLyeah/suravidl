@@ -19,8 +19,10 @@ where it was — the per-job "retry without certificate check".
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import ssl
+import sys
 import tempfile
 from pathlib import Path
 
@@ -82,6 +84,8 @@ def _pem_blocks(path: Path) -> list[str]:
 
 def system_bundles() -> list[Path]:
     """Every PEM store this platform offers, in a stable order."""
+    if sys.platform == "win32":
+        return []
     found: list[Path] = []
     for name in _SYSTEM_FILES:
         p = Path(name)
@@ -99,22 +103,63 @@ def system_bundles() -> list[Path]:
     return found
 
 
-def merged_bundle(target: Path | None = None) -> Path:
+_FINGERPRINT_PREFIX = "# fingerprint: "
+_INSTALL_CACHE: dict[str, tuple[str, str]] = {}
+
+
+def _source_paths() -> list[Path]:
+    sources: list[Path] = []
+    base = _certifi_path()          # one hook, so tests can swap the bundle
+    if base is not None:
+        sources.append(base)
+    sources.extend(system_bundles())
+    ext = extra_path()
+    if ext.is_file():
+        sources.append(ext)         # repaired chains survive the re-merge
+    return sources
+
+
+def _sources_fingerprint(sources: list[Path]) -> str:
+    h = hashlib.sha256()
+    for src in sources:
+        try:
+            st = src.stat()
+            h.update(f"{src}\0{st.st_mtime_ns}\0{st.st_size}\n".encode("utf-8"))
+        except OSError:
+            h.update(f"{src}\0missing\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _existing_fingerprint(dest: Path) -> str | None:
+    try:
+        with open(dest, "r", encoding="utf-8", errors="ignore") as fh:
+            first = fh.readline()
+            if not first.startswith(_MARKER):
+                return None
+            second = fh.readline()
+            if second.startswith(_FINGERPRINT_PREFIX):
+                return second[len(_FINGERPRINT_PREFIX):].strip()
+    except OSError:
+        return None
+    return None
+
+
+def merged_bundle(target: Path | None = None, force: bool = False) -> Path:
     """certifi ∪ platform store, written to `target`. Returns the path.
 
     Deduplicated by the PEM body, certifi first (its order is stable and
     already tested), then whatever the platform adds.
     """
     dest = target or bundle_path()
+    sources = _source_paths()
+    fp = _sources_fingerprint(sources)
+    if not force and dest.is_file() and _existing_fingerprint(dest) == fp:
+        return dest
     seen: set[int] = set()
-    out: list[str] = [_MARKER + " — certifi + this platform's CA store\n"]
-    sources: list[Path] = []
-    base = _certifi_path()          # one hook, so tests can swap the bundle
-    if base is not None:
-        sources.append(base)
-    sources.extend(system_bundles())
-    if extra_path().is_file():
-        sources.append(extra_path())     # repaired chains survive the re-merge
+    out: list[str] = [
+        _MARKER + " — certifi + this platform's CA store\n",
+        f"{_FINGERPRINT_PREFIX}{fp}\n",
+    ]
     for src in sources:
         for block in _pem_blocks(src):
             key = hash(block.strip())
@@ -132,11 +177,7 @@ def merged_bundle(target: Path | None = None) -> Path:
     return dest
 
 
-def install() -> Path:
-    """Merge, export, and make certifi point at the result. Idempotent."""
-    dest = merged_bundle()
-    if not dest or not dest.is_file():
-        return Path()
+def _point_env_and_certifi(dest: Path) -> None:
     for var in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
         os.environ[var] = str(dest)
     try:
@@ -145,6 +186,24 @@ def install() -> Path:
         certifi.where = lambda: str(dest)  # urllib3 and yt-dlp ask this
     except Exception:  # noqa: BLE001 - absent certifi is not fatal
         pass
+
+
+def install(force: bool = False) -> Path:
+    """Merge, export, and make certifi point at the result. Idempotent."""
+    dest = bundle_path()
+    key = str(dest)
+    sources = _source_paths()
+    fp = _sources_fingerprint(sources)
+    if not force:
+        cached = _INSTALL_CACHE.get(key)
+        if cached and cached[0] == fp and dest.is_file():
+            _point_env_and_certifi(dest)
+            return dest
+    dest = merged_bundle(target=dest, force=force)
+    if not dest or not dest.is_file():
+        return Path()
+    _point_env_and_certifi(dest)
+    _INSTALL_CACHE[key] = (fp, str(dest))
     return dest
 
 
@@ -375,7 +434,7 @@ def repair_chain(url_or_host: str) -> bool:
         added += 1
     if not added:
         return False
-    install()
+    install(force=True)
     # a repair that does not make THIS host verify is not a repair: say so
     # instead of claiming one (v0.47.22 — a phone kept failing after a
     # "successful" repair)

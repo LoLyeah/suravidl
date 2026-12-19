@@ -353,9 +353,9 @@ def test_pending_version_reports_a_stage_waiting_for_restart(tmp_path, monkeypat
     from suravidl_engine import ytdlp_update as yu
 
     _plant_shadow(tmp_path, "2026.9.9")
-    monkeypatch.setattr(yu, "active_version", lambda: "2026.8.19")
+    monkeypatch.setattr(yu, "active_version_fast", lambda db=None: "2026.8.19")
     assert yu.pending_version(tmp_path / "jobs.db") == "2026.9.9"
-    monkeypatch.setattr(yu, "active_version", lambda: "2026.9.9")
+    monkeypatch.setattr(yu, "active_version_fast", lambda db=None: "2026.9.9")
     assert yu.pending_version(tmp_path / "jobs.db") is None
 
 

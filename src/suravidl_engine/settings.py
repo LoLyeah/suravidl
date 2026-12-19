@@ -203,7 +203,7 @@ class Settings:
                 # not validate keeps its default instead of taking the app
                 # down.
                 try:
-                    self._data[k] = self._validate(k, loaded[k])
+                    self._data[k] = self._validate(k, loaded[k], _boot=True)
                 except (ValueError, OSError, TypeError):
                     continue
 
@@ -228,7 +228,7 @@ class Settings:
         return self.get()
 
     @staticmethod
-    def _validate(key: str, value):
+    def _validate(key: str, value, *, _boot: bool = False):
         if key == "download_dir":
             path = Path(str(value)).expanduser()
             if not path.is_absolute():
@@ -308,7 +308,13 @@ class Settings:
                 raise ValueError(
                     f"impersonate must be one of {list(IMPERSONATE_CLIENTS)} "
                     "(or empty for off)")
-            if not impersonate_available():
+            if _boot:
+                import importlib.util
+
+                ok = importlib.util.find_spec("curl_cffi") is not None
+            else:
+                ok = impersonate_available()
+            if not ok:
                 raise ValueError(
                     "impersonation needs the curl_cffi package, which this "
                     "build does not include (the desktop builds ship it) — "
@@ -417,11 +423,13 @@ class Settings:
         if key == "raw_args_enabled":
             return bool(value)
         if key == "raw_args":
-            from .download_opts import parse_raw_args
-
             value = str(value or "").strip()
+            if not value:
+                return ""
             if len(value) > 1000:
                 raise ValueError("raw_args is too long (max 1000 characters)")
+            from .download_opts import parse_raw_args
+
             parse_raw_args(value)  # raises ValueError on flags yt-dlp rejects
             return value
         # -- curated groups (the yt-dlp tab) ---------------------------------

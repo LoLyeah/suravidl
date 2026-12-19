@@ -475,11 +475,24 @@ def stage_update(db_path=None, *, fetch_json=None, download=None,
         _STAGE_LOCK.release()
 
 
+def active_version_fast(db_path=None) -> str | None:
+    """Active yt-dlp version via metadata files, without importing yt_dlp."""
+    try:
+        if active_source(db_path) == "downloaded":
+            sv = shadow_version(_shadow_dir(db_path))
+            if sv:
+                return sv
+    except Exception:  # noqa: BLE001 - fall back to bundled metadata
+        pass
+    return bundled_version()
+
+
 def pending_version(db_path=None) -> str | None:
     """A staged copy newer than what this process runs (the UI's hint)."""
     try:
         sv = shadow_version(_shadow_dir(db_path))
-        if sv and is_newer(sv, active_version()):
+        cur = active_version_fast(db_path) or active_version()
+        if sv and is_newer(sv, cur):
             return sv
     except Exception:  # noqa: BLE001 - a display hint must never fail
         pass

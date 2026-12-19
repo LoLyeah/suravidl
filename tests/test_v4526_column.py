@@ -66,7 +66,7 @@ def test_an_old_database_heals_on_boot(tmp_path, monkeypatch):
     mgr = JobManager(download_dir=tmp_path / "dl", db_path=db, auto_resume=True)
     cols = {r[1] for r in mgr._con.execute("PRAGMA table_info(jobs)")}
     assert "replaced_by" in cols, "the ALTER must run on existing databases"
-    assert mgr._con.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert mgr._con.execute("PRAGMA user_version").fetchone()[0] == 3
 
     # the operation that was dying on the phone: a job's save
     job = mgr.create("https://example.invalid/new")
@@ -83,7 +83,7 @@ def test_the_alignment_can_never_be_gated_away_again():
     from suravidl_engine import job_store
 
     src = (Path(job_store.__file__)).read_text(encoding="utf-8")
-    assert "SCHEMA_VERSION = 2" in src
+    assert "SCHEMA_VERSION = 3" in src
     # the replaced_by guard exists and sits OUTSIDE the version gate:
     # everything after the first `if version < SCHEMA_VERSION:` is only the
     # stamp, so the ALTERs must appear BEFORE it in the file

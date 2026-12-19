@@ -37,23 +37,35 @@ from __future__ import annotations
 import time
 from urllib.parse import urlparse
 
-import yt_dlp
-
 from .download_opts import tiktok_safe_format
-from .ytdlp_adapter import (
-    SafeRemuxPP,
-    ShortIdPP,
-    StreamCopyFixPP,
-    ThumbnailExtFixPP,
-    _attach_short_id,
-    _attach_stream_copy_fix,
-    _attach_thumbnail_ext_fix,
-    _deliver_notice,
-    _guard_remux_overwrites,
-    _install_safe_thumbnail_embed,
-    _sniff_image_ext,
-    install_download_hooks,
-)
+
+_ADAPTER_EXPORTS = frozenset({
+    "SafeRemuxPP", "ShortIdPP", "StreamCopyFixPP", "ThumbnailExtFixPP",
+    "_attach_short_id", "_attach_stream_copy_fix", "_attach_thumbnail_ext_fix",
+    "_deliver_notice", "_guard_remux_overwrites",
+    "_install_safe_thumbnail_embed", "_sniff_image_ext",
+    "install_download_hooks",
+})
+
+
+def __getattr__(name: str):
+    if name == "yt_dlp":
+        import yt_dlp as _yt_dlp
+
+        globals()["yt_dlp"] = _yt_dlp
+        return _yt_dlp
+    if name in _ADAPTER_EXPORTS:
+        from . import ytdlp_adapter
+
+        val = getattr(ytdlp_adapter, name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _yt_dlp():
+    mod = globals().get("yt_dlp")
+    return mod if mod is not None else __getattr__("yt_dlp")
 
 TIKTOK_FLAKE_PHRASES = (
     # the webpage came back with neither challenge nor hydration data
@@ -154,12 +166,15 @@ def extract_info(opts: dict, url: str, *, download: bool, sleep=time.sleep,
         base = _with_user_agent(opts, face) if face else opts
         run_opts = _watching_progress(base, seen) if download else base
         seen["bytes"] = False
+        ydl_mod = _yt_dlp()
         try:
-            with yt_dlp.YoutubeDL(run_opts) as ydl:
+            with ydl_mod.YoutubeDL(run_opts) as ydl:
                 if download:
+                    from .ytdlp_adapter import install_download_hooks
+
                     install_download_hooks(ydl)
                 return ydl.sanitize_info(ydl.extract_info(url, download=download))
-        except yt_dlp.utils.YoutubeDLError as exc:
+        except ydl_mod.utils.YoutubeDLError as exc:
             if (refresh_left and seen["bytes"] and is_expired_link(exc)
                     and not is_tiktok_flake(exc)):
                 refresh_left -= 1

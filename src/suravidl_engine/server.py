@@ -174,9 +174,27 @@ def _harden(path: Path, mode: int) -> None:
         pass
 
 
+def default_cache_dir() -> Path:
+    """Where yt-dlp's own cache belongs.
+
+    The shell decides: Android exports `SURAVIDL_CACHE_DIR` pointing at the
+    app's cache bucket, so the system's Clear-cache button governs it and
+    storage pressure may evict it. Without a shell it is the XDG cache home
+    — the same place yt-dlp would use anyway, except the engine now owns the
+    directory and can count and clear it (v0.24.9).
+    """
+    env = os.environ.get("SURAVIDL_CACHE_DIR", "").strip()
+    if env:
+        return Path(env)
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg else Path.home() / ".cache"
+    return base / "suravidl"
+
+
 def start_server(download_dir, token: str, port: int, db_path=None,
                  desktop_actions: dict | None = None,
-                 page_key: str | None = None, cache_dir=None):
+                 page_key: str | None = None, cache_dir=None,
+                 ready_event: threading.Event | None = None):
     """Start uvicorn in a daemon thread; returns the server (for shutdown).
 
     `page_key` gates `GET /` (see create_app): the Android shell sets it so
@@ -191,12 +209,14 @@ def start_server(download_dir, token: str, port: int, db_path=None,
     # trust what the device's browser trusts, not only certifi (v0.47.19):
     # a phone that plays a stream in Chrome was failing here on a CA that
     # certifi does not ship but the system store does
+    from .boot_trace import mark as _boot_mark
     from . import trust
 
     try:
         trust.install()
     except Exception:  # noqa: BLE001 - trust setup must never block the engine
         pass
+    _boot_mark("trust_done")
 
     # v0.43.0: a staged yt-dlp update (the PyPI wheel copy) must be ahead of
     # the bundled one on sys.path BEFORE anything imports yt_dlp — the sweep
@@ -216,17 +236,32 @@ def start_server(download_dir, token: str, port: int, db_path=None,
         sweep_stale_downloads()
     except Exception:  # noqa: BLE001 - housekeeping must never block a boot
         pass
+    _boot_mark("sweep_done")
     import uvicorn
+    _boot_mark("uvicorn_imported")
 
     from .api import create_app
+    _boot_mark("api_imported")
+
+    app = create_app(download_dir=download_dir, auth_token=token, db_path=db_path,
+                     desktop_actions=desktop_actions, page_key=page_key,
+                     cache_dir=cache_dir)
+    _boot_mark("app_created")
 
     config = uvicorn.Config(
-        create_app(download_dir=download_dir, auth_token=token, db_path=db_path,
-                   desktop_actions=desktop_actions, page_key=page_key,
-                   cache_dir=cache_dir),
+        app,
         host="127.0.0.1", port=port, log_level="warning",
+        loop="asyncio", http="h11", ws="none", lifespan="off",
     )
-    server = uvicorn.Server(config)
+
+    class _SignalingServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started and ready_event is not None:
+                ready_event.set()
+                _boot_mark("server_bound")
+
+    server = _SignalingServer(config)
     threading.Thread(target=server.run, daemon=True).start()
     return server
 

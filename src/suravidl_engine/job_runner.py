@@ -30,7 +30,6 @@ from .job_intents import (
 )
 from .job_store import DISK_FLOOR_BYTES
 from .obfuscated import maybe_materialize
-from .ytdlp_adapter import was_skipped_existing
 
 log = logging.getLogger("suravidl.jobs")
 
@@ -307,6 +306,8 @@ def finalize_single(mgr, job: dict, info: dict, opts: dict,
     # the PRE-EXISTING file. A ranged "download" that fetched
     # nothing must not read as a section delivered (critique
     # round 3's P0: 0.216s, 0 bytes, "Filed").
+    from .ytdlp_adapter import was_skipped_existing
+
     if was_skipped_existing(req) and not opts.get("download_archive"):
         if opts.get("download_ranges"):
             raise RuntimeError(

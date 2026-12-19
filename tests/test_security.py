@@ -99,8 +99,9 @@ def test_restart_scrubs_cookie_rows_from_older_versions(tmp_path):
     mgr = JobManager(download_dir=tmp_path / "dl", db_path=db)
     job = mgr.create("http://example.invalid/x.mp4",
                      extra_headers={"Cookie": f"{COOKIE_NAME}={COOKIE_VALUE}"})
-    # simulate an old version: write the raw cookie straight into the store
+    # simulate an old version: write the raw cookie and lower user_version
     con = sqlite3.connect(db)
+    con.execute("PRAGMA user_version = 2")
     con.execute("UPDATE jobs SET headers=? WHERE id=?",
                 (f'{{"Cookie": "{COOKIE_NAME}={COOKIE_VALUE}"}}', job["id"]))
     con.commit()

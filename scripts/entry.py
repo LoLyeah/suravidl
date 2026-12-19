@@ -1,6 +1,10 @@
 """PyInstaller entry point for the suravidl desktop binary."""
 import multiprocessing
 
+from suravidl_engine.boot_trace import mark as _boot_mark
+
+_boot_mark("entry_start")
+
 from suravidl_engine.__main__ import main
 
 if __name__ == "__main__":

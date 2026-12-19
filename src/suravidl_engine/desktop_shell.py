@@ -13,6 +13,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from .boot_trace import mark as _boot_mark
 from .server import (
     _CREATE_NO_WINDOW,
     _ensure_log_targets,
@@ -51,19 +52,65 @@ def _load_webview():
         return None
 
 
-def _try_window(webview, url: str):
+_THEME_BG = {
+    "dark": ("#0f1216", "#e8eaed"),
+    "light": ("#e7e4de", "#201d18"),
+    "amoled": ("#000000", "#eef0f3"),
+}
+_BOOT_THEME: str | None = None
+
+
+def _read_boot_theme(db_path) -> str:
+    """Fast-read saved UI theme from settings.json without importing Settings."""
+    import json
+
+    try:
+        sp = Path(db_path).parent / "settings.json" if db_path else None
+        if sp and sp.is_file():
+            data = json.loads(sp.read_text(encoding="utf-8"))
+            theme = str(data.get("theme") or "dark")
+            if theme in _THEME_BG:
+                return theme
+    except (OSError, ValueError, TypeError):
+        pass
+    return "dark"
+
+
+def _splash_html(theme: str, note: str | None = None) -> str:
+    """Minimal themed shell shown immediately while the local server boots."""
+    bg, fg = _THEME_BG.get(theme, _THEME_BG["dark"])
+    if note:
+        import html as _html
+
+        body = ("<div style='max-width:560px;text-align:center'>"
+                "<div>suravidl</div>"
+                "<div style='margin-top:10px;opacity:.75;font-size:12px;"
+                f"line-height:1.5'>{_html.escape(note)}</div></div>")
+    else:
+        body = "suravidl"
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<style>html,body{{margin:0;height:100%;background:{bg};color:{fg};"
+        "font:500 13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+        "display:flex;align-items:center;justify-content:center;}}</style>"
+        f"</head><body>{body}</body></html>"
+    )
+
+
+def _try_window(webview, url: str | None = None, html: str | None = None):
     """Create (but don't start) the standalone window; None if impossible."""
+    kwargs = {"width": 1100, "height": 780, "min_size": (760, 480)}
+    if html is not None:
+        kwargs["html"] = html
     # macOS goes transparent so the native glass material can sit behind
     # the page (v0.38.4); other platforms stay opaque.
     try:
         return webview.create_window(
-            "suravidl", url, width=1100, height=780, min_size=(760, 480),
-            transparent=sys.platform == "darwin",
+            "suravidl", url, transparent=sys.platform == "darwin", **kwargs,
         )
     except TypeError:  # an older pywebview without the transparent kwarg
         try:
-            return webview.create_window(
-                "suravidl", url, width=1100, height=780, min_size=(760, 480))
+            return webview.create_window("suravidl", url, **kwargs)
         except Exception:  # noqa: BLE001
             return None
     except Exception:  # noqa: BLE001 - e.g. GTK bindings missing
@@ -161,7 +208,7 @@ def _find_material(root):
     return None
 
 
-def _install_material(window, AppKit, Foundation) -> bool:
+def _install_material(window, AppKit, Foundation, theme: str | None = None) -> bool:
     """Insert a real native material behind the page content.
 
     NSGlassEffectView is Apple's Liquid Glass material (macOS 26+). Older
@@ -207,14 +254,15 @@ def _install_material(window, AppKit, Foundation) -> bool:
         if _find_material(host) is not None:
             return True   # dressed already — never stack a second layer
         frame = webview_view.frame()
-        theme = "dark"
-        try:
-            # follow the page's theme at launch (a mid-session theme switch
-            # keeps the material it was born with — restart to re-sync)
-            theme = window.evaluate_js(
-                'document.documentElement.dataset.theme') or "dark"
-        except Exception:  # noqa: BLE001 - the default stands
-            pass
+        if theme is None:
+            theme = "dark"
+            try:
+                # follow the page's theme at launch (a mid-session theme switch
+                # keeps the material it was born with — restart to re-sync)
+                theme = window.evaluate_js(
+                    'document.documentElement.dataset.theme') or "dark"
+            except Exception:  # noqa: BLE001 - the default stands
+                pass
         named = ("NSAppearanceNameDarkAqua"
                  if theme in ("dark", "amoled") else "NSAppearanceNameAqua")
         if not _MATERIAL_LOCK.acquire(blocking=False):
@@ -279,12 +327,12 @@ def _install_material(window, AppKit, Foundation) -> bool:
         return False
 
 
-def _apply_native_material(window) -> bool:
+def _apply_native_material(window, theme: str | None = None) -> bool:
     """macOS only: the real glass. Windows and Linux keep their own look."""
     if sys.platform != "darwin":
         return False
     AppKit, Foundation = _import_appkit()
-    return _install_material(window, AppKit, Foundation)
+    return _install_material(window, AppKit, Foundation, theme=theme)
 
 
 _CALM_DONE = False   # the flip is a once-per-process affair (v0.39.12)
@@ -371,7 +419,7 @@ def _calm_page_visibility(window) -> bool:
         return False
 
 
-def _dress(window) -> None:
+def _dress(window, theme: str | None = None) -> None:
     """Calm + material, (re)applied whenever the page lands (v0.39.10).
 
     pywebview parents the WKWebView into the window only when the FIRST
@@ -381,13 +429,29 @@ def _dress(window) -> None:
     mac probe caught. The `loaded` event is the moment the view exists;
     it can fire again (reload), so every step is idempotent."""
     try:
+        # Ignore the inline splash shell load so glass runs once on the real page.
+        get_url = getattr(window, "get_current_url", None)
+        if callable(get_url):
+            cur = get_url()
+            if isinstance(cur, str) and cur and not cur.startswith("http://127.0.0.1:"):
+                return
+        _boot_mark("page_loaded")
         _ensure_activated(window)   # v0.46.19 "the knock" — belt: the
         # window is definitely real by the time the page has landed
         _calm_page_visibility(window)
-        if _apply_native_material(window):
+        chosen = theme if theme is not None else _BOOT_THEME
+        if chosen is not None:
+            try:
+                ok = _apply_native_material(window, theme=chosen)
+            except TypeError:
+                ok = _apply_native_material(window)
+        else:
+            ok = _apply_native_material(window)
+        if ok:
             # the body steps aside so the native material shows through
             window.evaluate_js(
                 'document.documentElement.dataset.host = "darwin-glass"; true')
+        _boot_mark("glass_done")
     except Exception:  # noqa: BLE001 - the plain window still works
         pass
 
@@ -449,7 +513,8 @@ def _ensure_activated(window) -> None:
     _on_main(_act)
 
 
-def _native_glass_ready(window) -> None:
+def _native_glass_ready(window, theme: str | None = None,
+                        attach_only: bool = False) -> None:
     """webview.start callback: window.native exists only after the GUI is up."""
     try:
         _ensure_activated(window)   # v0.46.19 "the knock"
@@ -460,8 +525,9 @@ def _native_glass_ready(window) -> None:
         # some shells (and the test fixtures) carry no events object at all
         events = getattr(window, "events", None)
         if events is not None:
-            events.loaded += lambda *_: _dress(window)
-        _dress(window)   # and once now, in case the page is already in
+            events.loaded += lambda *_: _dress(window, theme=theme)
+        elif not attach_only:
+            _dress(window, theme=theme)   # test fixtures without events
     except Exception:  # noqa: BLE001 - the plain window still works
         pass
 
@@ -779,6 +845,7 @@ def _badge_once(window, base_url: str, token: str) -> None:
 
 
 def _badge_watch(window, base_url: str, token: str) -> None:
+    time.sleep(_BADGE_EVERY)
     while True:
         try:
             _badge_once(window, base_url, token)
@@ -1217,6 +1284,8 @@ def _make_apply_update_action(window):
 
 
 def main() -> None:
+    global _BOOT_THEME
+    _boot_mark("main_enter")
     _hide_child_consoles()
     _ensure_log_targets(Path.home() / ".suravidl" / "app.log")
     p = argparse.ArgumentParser(
@@ -1248,6 +1317,7 @@ def main() -> None:
         activate_safe(args.db)
     except Exception:  # noqa: BLE001 - never block a launch
         pass
+    _boot_mark("activate_done")
 
     if args.install_desktop or args.uninstall_desktop:
         # plumbing, not a run: no token, no port, no window
@@ -1268,8 +1338,12 @@ def main() -> None:
     page_key = load_or_create_page_key()
     browse_url = f"{url}?k={page_key}"   # `k` — the param the shell has always used
 
+    boot_theme = _read_boot_theme(args.db)
+    _BOOT_THEME = boot_theme
     webview = None if args.no_window else _load_webview()
-    window = _try_window(webview, browse_url) if webview else None
+    _boot_mark("webview_imported")
+    window = (_try_window(webview, html=_splash_html(boot_theme))
+              if webview else None)
     actions = {}
     if window is not None:
         def _pick_file():
@@ -1339,17 +1413,58 @@ def main() -> None:
                    "open_url": _open_url,
                    "apply_update": _make_apply_update_action(window)}
 
-    server = start_server(download_dir=args.download_dir, token=token, port=port,
-                          db_path=args.db, desktop_actions=actions or None,
-                          page_key=page_key, cache_dir=args.cache_dir)
-    print(f"suravidl running at {browse_url}  "
-          f"(token: {token[:4]}…{token[-4:]})")
+    ready_event = threading.Event()
+    server_box: dict = {"server": None, "error": None}
+
+    def _run_server() -> None:
+        _boot_mark("server_start_enter")
+        try:
+            srv = start_server(
+                download_dir=args.download_dir, token=token, port=port,
+                db_path=args.db, desktop_actions=actions or None,
+                page_key=page_key, cache_dir=args.cache_dir,
+                ready_event=ready_event,
+            )
+            server_box["server"] = srv
+        except Exception as exc:  # noqa: BLE001 - surfaced below
+            server_box["error"] = exc
+            import traceback
+
+            traceback.print_exc()
+            ready_event.set()
+        _boot_mark("server_start_return")
 
     if window is not None:
+        # Overlap backend boot with pywebview/WebView2/WKWebView startup.
+        srv_thread = threading.Thread(target=_run_server, daemon=True)
+        srv_thread.start()
+        print(f"suravidl starting at {browse_url}  "
+              f"(token: {token[:4]}…{token[-4:]})")
+
         def _ready():
-            _native_glass_ready(window)   # runs once the GUI loop is up
+            _boot_mark("gui_ready")
+            guilib = getattr(getattr(webview, "guilib", None), "__name__", None)
+            if guilib:
+                _boot_mark(f"webview_backend:{guilib}")
+            if window is None:
+                return
+            _native_glass_ready(window, theme=boot_theme, attach_only=True)
+            ready_event.wait(timeout=15)
+            if server_box["error"] is not None:
+                try:
+                    window.load_html(_splash_html(
+                        boot_theme,
+                        note=f"the engine could not start: {server_box['error']}"))
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+            try:
+                window.load_url(browse_url)
+            except Exception:  # noqa: BLE001
+                pass
             _start_badge_poller(window, url, token)   # v0.40.6: the tally
 
+        _boot_mark("webview_start_enter")
         try:
             webview.start(_ready, private_mode=False,
                           storage_path=str(Path.home() / ".suravidl" / "webview"))
@@ -1360,10 +1475,19 @@ def main() -> None:
             # says the truth and /app/* answer 501 instead of a 500 from a
             # window that does not exist (v0.21.1 audit)
             actions.clear()
+            ready_event.wait(timeout=15)
         else:
-            server.should_exit = True
+            srv = server_box["server"]
+            if srv is not None:
+                srv.should_exit = True
             print("bye")
             return
+    else:
+        _run_server()
+        if server_box["error"] is not None:
+            raise server_box["error"]
+        print(f"suravidl running at {browse_url}  "
+              f"(token: {token[:4]}…{token[-4:]})")
 
     if not args.no_browser:
         webbrowser.open(browse_url)

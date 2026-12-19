@@ -7,10 +7,26 @@ from pathlib import Path
 ROOT = Path(SPECPATH)
 SEP = ";" if sys.platform == "win32" else ":"
 
-try:  # bundle pywebview's platform backends when the package is installed
+try:  # bundle only this OS's pywebview backend when the package is installed
     from PyInstaller.utils.hooks import collect_submodules
 
-    _webview_hidden = collect_submodules("webview")
+    _all_wv_backends = (
+        "cocoa", "winforms", "edgechromium", "mshtml",
+        "gtk", "qt", "cef", "android",
+    )
+    if sys.platform == "darwin":
+        _keep_wv = {"cocoa"}
+    elif sys.platform == "win32":
+        _keep_wv = {"winforms", "edgechromium", "mshtml"}
+    else:
+        _keep_wv = {"gtk", "qt"}
+    _drop_wv_prefixes = tuple(
+        f"webview.platforms.{b}" for b in _all_wv_backends if b not in _keep_wv
+    )
+    _webview_hidden = [
+        m for m in collect_submodules("webview")
+        if not m.startswith(_drop_wv_prefixes)
+    ]
 except Exception:  # noqa: BLE001 - pywebview is optional
     _webview_hidden = []
 
@@ -51,6 +67,7 @@ a = Analysis(
            (str(ROOT / "src" / "suravidl_engine" / "macos_swap.sh"),
             "suravidl_engine")] + _cffi_datas + _certifi_datas + _ytdlp_meta,
     hiddenimports=["suravidl_engine.__main__", "suravidl_engine.server",
+                   "suravidl_engine.boot_trace",
                    "suravidl_engine.desktop_shell",
                    "suravidl_engine.ytdlp_adapter",
                    "suravidl_engine.job_store",
@@ -62,7 +79,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=(
+        ["watchfiles", "wsproto", "httptools", "uvloop", "yaml", "dotenv",
+         "pytest", "unittest", "pydoc", "doctest", "tkinter", "_tkinter"]
+        + (["PIL", "pystray"] if sys.platform == "darwin" else [])
+    ),
     noarchive=False,
 )
 pyz = PYZ(a.pure)
@@ -75,9 +96,10 @@ pyz = PYZ(a.pure)
 # unpack ("Failed to load Python DLL ...\python311.dll" — antivirus
 # scanning the fresh update is the classic cause; field report
 # 2026-10-12). A folder has no unpack, and the app starts faster.
-_onedir = (sys.platform == "win32" and
-           os.environ.get("SURAVIDL_WINDOWS_FLAVOR", "").strip().lower()
-           == "onedir")
+_win_onedir = (sys.platform == "win32" and
+               os.environ.get("SURAVIDL_WINDOWS_FLAVOR", "").strip().lower()
+               == "onedir")
+_onedir = _win_onedir or (sys.platform == "darwin")
 _exe_opts = dict(
     debug=False,
     bootloader_ignore_signals=False,
@@ -95,16 +117,21 @@ _exe_opts = dict(
 if _onedir:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True,
               name="suravidl", **_exe_opts)
-    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False,
-                   upx_exclude=[], name="suravidl-onedir")
+    if _win_onedir:
+        coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False,
+                       upx_exclude=[], name="suravidl-onedir")
+    else:
+        coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False,
+                       upx_exclude=[], name="suravidl")
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [],
               name="suravidl", **_exe_opts)
 
-# macOS: wrap the one-file binary in a real .app bundle.
+# macOS: wrap the onedir collection in a real .app bundle (avoids onefile
+# unpack into /var/folders/.../_MEIxxxxx on every launch).
 if sys.platform == "darwin":
     app = BUNDLE(
-        exe,
+        coll,
         name="suravidl.app",
         icon=str(ROOT / "assets/icon.icns"),
         bundle_identifier="com.suravidl.app",

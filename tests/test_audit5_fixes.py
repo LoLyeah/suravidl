@@ -200,7 +200,8 @@ def test_the_desktop_opens_the_page_with_its_key():
     assert 'browse_url = f"{url}?k={page_key}"' in src
     assert "webbrowser.open(browse_url)" in src
     assert "_try_tray(browse_url" in src
-    assert "_try_window(webview, browse_url)" in src
+    assert "_try_window(webview, html=_splash_html(boot_theme))" in src
+    assert "window.load_url(browse_url)" in src
     assert "page_key=page_key" in src
     assert "_start_badge_poller(window, url" in src, \
         "the poller reads /jobs with the token — a keyed base url would break it"

@@ -82,7 +82,8 @@ def test_download_now_obeys_an_empty_field():
 def test_the_poll_backs_off_when_idle():
     assert "const JOBS_ACTIVE_MS = 1200, JOBS_IDLE_MS = 10000;" in APP
     assert "function scheduleJobsPoll(" in APP
-    assert "scheduleJobsPoll(JOBS_ACTIVE_MS);" in APP
+    assert ("_firstJobs.finally(() => scheduleJobsPoll("
+            "JOBS_ACTIVE_NOW ? JOBS_ACTIVE_MS : JOBS_IDLE_MS));") in APP
     assert "setInterval(refreshJobs, 1200)" not in APP
 
 

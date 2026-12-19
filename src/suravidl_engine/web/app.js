@@ -1556,7 +1556,7 @@ function initFollows() {
       }
     };
   }
-  renderFollows();
+  setTimeout(() => renderFollows(), 1500);
 }
 
 /* ---------- diagnostics (v0.46.0) ---------- */
@@ -3531,7 +3531,7 @@ function initFfmpegRow() {
     } catch (_) { /* the refresh below says what is true */ }
     refreshFfmpeg();
   };
-  refreshFfmpeg();
+  setTimeout(() => refreshFfmpeg(), 2000);
 }
 
 initFfmpegRow();
@@ -5198,6 +5198,19 @@ async function syncStagedUpdate() {
 
 /** force = the user pressed Check now: show the notice even if skipped/snoozed. */
 async function checkAppUpdate(force) {
+  if (!force) {
+    try {
+      const prev = JSON.parse(updStore.get(UPD.last, "null"));
+      if (prev && !prev.error && prev.at && !prev.available
+          && (Date.now() - prev.at) < 6 * 3600 * 1000) {
+        // last answer was "up to date" and is fresh: show it without a fetch
+        UPD_STATE = { current: CFG.version, latest: prev.latest || null,
+                      update_available: false, url: null, error: null };
+        renderUpdateRow();
+        return;
+      }
+    } catch (_) { /* invalid cache: check normally */ }
+  }
   try {
     const u = await api("/update-check");
     UPD_STATE = u;
@@ -5244,7 +5257,7 @@ function wireUpdateRow() {
       toast(t("you're on the latest version ({v})", { v: UPD_STATE.current }));
   };
   renderUpdateRow();
-  syncStagedUpdate();   // a staged download survives a page reload
+  setTimeout(() => syncStagedUpdate(), 2000);   // a staged download survives a page reload
 }
 
 /** Open a link outside the app shell: host bridge -> desktop opener -> browser. */
@@ -5389,9 +5402,10 @@ function dismissWhatsNew(version) {
 }
 
 async function maybeShowWhatsNew() {
+  const seen = updStore.get(WN.seen, "");
+  if (CFG && CFG.version && seen === CFG.version) return;
   let data;
   try { data = await api("/whats-new"); } catch (_) { return; }
-  const seen = updStore.get(WN.seen, "");
   if (seen === data.version) return;
   // never seen a card: the current release introduces itself; afterwards it
   // is strictly the entries newer than what this device last ran
@@ -6154,6 +6168,7 @@ function showTab(name, opts) {
     history.replaceState(null, "", "#" + target);
   }
   if (target === "settings" && !SETTINGS_DIRTY) loadSettings();
+  if (target === "settings" && typeof refreshFfmpeg === "function") refreshFfmpeg();
   // the storage row counts what is on disk — downloads land and deletes happen
   // while other tabs are up, so re-read it whenever Settings comes into view
   if (target === "settings" && refreshStorageInfo) refreshStorageInfo();
@@ -7010,7 +7025,7 @@ initOptionListKeyboard();
 applyDynamicPalette();
 applyTheme(CURRENT.theme, CURRENT.glass, CURRENT.accent);
 if (ANDROID()) document.documentElement.dataset.host = "android";
-applyStaticI18n();      // v0.44.0: every static string through t()
+if (LANG !== "en") applyStaticI18n();      // v0.44.0: English DOM is already translated
 applyLanguageChrome();  // <html lang> + the window title
 renderWhere(CFG.downloadDir);
 wireCopyPath();
@@ -7070,15 +7085,29 @@ function wireToken() {
   el.title = t("send it as: Authorization: Bearer <token>");
 }
 
+function _bootMark(label) {
+  try {
+    if (localStorage.getItem("suravidl_boot_trace")
+        || location.search.includes("boot_trace=1")) {
+      performance.mark("suravidl:" + label);
+      console.debug("[boot]", label, Math.round(performance.now()) + "ms");
+    }
+  } catch (_) { /* tracing is optional */ }
+}
+
 wireToken();
+// Critical tier first (fits within HTTP/1.1's 6-connection limit):
+const _firstJobs = refreshJobs();
+initAppControls();
+loadSettings();
 loadVersions();
-loadPresets();
+_firstJobs.finally(() => _bootMark("firstJobsRendered"));
+// Deferred tier:
+setTimeout(() => loadPresets(), 800);
 wireUpdateRow();
 wireWhatsNewRow();
-checkAppUpdate();
+setTimeout(() => checkAppUpdate(), 3500);
 maybeShowWhatsNew();
-loadSettings();
-initAppControls();
 initPlayer();
 initFolderSheet();
 initBatch();
@@ -7092,7 +7121,6 @@ wireQueueFilters();
   const want = location.hash.slice(1);
   showTab(TABS.includes(want) ? want : "download", { keepScroll: true });
 })();
-refreshJobs();
 /* 1.2s while something is moving, 10s when the queue is still: fifty
    loopback requests a minute to a sleeping engine is not free on a phone
    (v0.47.31 audit — the bins rail got the same treatment as a DOM guard). */
@@ -7106,7 +7134,8 @@ function scheduleJobsPoll(delay) {
   }, delay);
 }
 function pollNow() { scheduleJobsPoll(0); }
-scheduleJobsPoll(JOBS_ACTIVE_MS);
+_firstJobs.finally(() => scheduleJobsPoll(JOBS_ACTIVE_NOW ? JOBS_ACTIVE_MS : JOBS_IDLE_MS));
+_bootMark("appJsDone");
 
 /* ---------- browser handoffs (v0.39.0) -----------------------------------
    The extension's popup hands a find to the engine; the engine probes it

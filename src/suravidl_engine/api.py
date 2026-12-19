@@ -432,21 +432,27 @@ def _web_dir() -> Path:
     return Path(__file__).parent / "web"
 
 
-def default_cache_dir() -> Path:
-    """Where yt-dlp's own cache belongs.
+from .server import default_cache_dir  # noqa: F401 - moved for lazy boot, re-exported here
 
-    The shell decides: Android exports `SURAVIDL_CACHE_DIR` pointing at the
-    app's cache bucket, so the system's Clear-cache button governs it and
-    storage pressure may evict it. Without a shell it is the XDG cache home
-    — the same place yt-dlp would use anyway, except the engine now owns the
-    directory and can count and clear it (v0.24.9).
-    """
-    env = os.environ.get("SURAVIDL_CACHE_DIR", "").strip()
-    if env:
-        return Path(env)
-    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
-    base = Path(xdg) if xdg else Path.home() / ".cache"
-    return base / "suravidl"
+_INDEX_HTML_CACHE: dict[tuple[str, str], str] = {}
+
+
+def _index_template() -> str:
+    wdir = _web_dir()
+    key = (str(wdir), __version__)
+    cached = _INDEX_HTML_CACHE.get(key)
+    if cached is None:
+        html = (wdir / "index.html").read_text(encoding="utf-8")
+        # Stamp the asset URLs with the version: embedded WebViews (Android,
+        # pywebview) happily keep old styles.css/app.js cached under the same
+        # URL, which showed a v0.13 HTML wearing the v0.11 CSS. A new URL per
+        # release makes a stale copy impossible.
+        for asset in ("style.css", "app.js", "icon.png"):
+            html = html.replace(f"/static/{asset}",
+                                f"/static/{asset}?v={__version__}")
+        _INDEX_HTML_CACHE[key] = html
+        cached = html
+    return cached
 
 
 # one writer at a time on the archive rewrite (read, filter, replace): the
@@ -549,6 +555,10 @@ def create_app(download_dir, auth_token: str | None = None,
         download_opts=_download_opts,
         skip_duplicates=settings.get()["skip_duplicates"],
     )
+    from .boot_trace import mark as _boot_mark
+
+    _boot_mark("jobs_init_done")
+    _boot_flags = {"index": False, "version": False, "jobs": False}
     # the watch list (v0.46.2 "the follower"): its store lives beside the
     # jobs database and the checker runs on the engine's own lifetime —
     # on Android that is the app's lifetime, and the panel says so
@@ -696,31 +706,35 @@ def create_app(download_dir, auth_token: str | None = None,
                 detail="open suravidl from its app window — the page "
                        "carries the API token, so this address needs the "
                        "key the app opens it with")
-        html = (_web_dir() / "index.html").read_text(encoding="utf-8")
+        html = _index_template()
         cfg = json.dumps({"token": auth_token or "",
                           "downloadDir": str(manager.download_dir),
                           "theme": settings.get()["theme"],
                           "glass": settings.get()["glass"],
                           "accent": settings.get()["accent"],
-                          "language": settings.get()["language"]})
+                          "language": settings.get()["language"],
+                          "version": __version__})
         # < and & are escaped so a download folder containing "</script>" can
         # never close the element it is inlined into (v0.21.1 audit; json.dumps
         # alone escapes quotes only)
         cfg = cfg.replace("<", "\\u003c").replace("&", "\\u0026")
-        # Stamp the asset URLs with the version: embedded WebViews (Android,
-        # pywebview) happily keep old styles.css/app.js cached under the same
-        # URL, which showed a v0.13 HTML wearing the v0.11 CSS. A new URL per
-        # release makes a stale copy impossible.
-        for asset in ("style.css", "app.js", "icon.png"):
-            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={__version__}")
+        if not _boot_flags["index"]:
+            _boot_flags["index"] = True
+            _boot_mark("index_served")
         return HTMLResponse(html.replace('"__CFG__"', cfg))
 
     @app.middleware("http")
     async def _no_store_ui_assets(request, call_next):
-        """Never let a WebView serve yesterday's UI from its cache."""
+        """Cache version-stamped assets and fonts; keep unversioned fresh."""
         resp = await call_next(request)
-        if request.url.path.startswith("/static/"):
-            resp.headers["Cache-Control"] = "no-store"
+        path = request.url.path
+        if path.startswith("/static/"):
+            if (request.query_params.get("v") == __version__
+                    or path.startswith("/static/fonts/")):
+                resp.headers["Cache-Control"] = (
+                    "public, max-age=31536000, immutable")
+            else:
+                resp.headers["Cache-Control"] = "no-store"
         return resp
 
     app.mount("/static", StaticFiles(directory=str(_web_dir())), name="static")
@@ -735,9 +749,17 @@ def create_app(download_dir, auth_token: str | None = None,
 
     @app.get("/version")
     def version(_mgr: JobManager = Depends(require_auth)):
-        import yt_dlp.version
-
         from . import ytdlp_update
+
+        ytdlp_ver = None
+        try:
+            ytdlp_ver = ytdlp_update.active_version_fast(db_path)
+        except Exception:  # noqa: BLE001 - fall back to importing yt_dlp
+            ytdlp_ver = None
+        if not ytdlp_ver:
+            import yt_dlp.version
+
+            ytdlp_ver = yt_dlp.version.__version__
 
         try:
             staged = ytdlp_update.pending_version(db_path)
@@ -746,7 +768,10 @@ def create_app(download_dir, auth_token: str | None = None,
         except Exception:  # noqa: BLE001 - a hint must never 500 the tab
             staged = source = None
             remove_pending = False
-        return {"engine": __version__, "yt_dlp": yt_dlp.version.__version__,
+        if not _boot_flags["version"]:
+            _boot_flags["version"] = True
+            _boot_mark("version_served")
+        return {"engine": __version__, "yt_dlp": ytdlp_ver,
                 "staged": staged, "source": source,
                 "remove_pending": remove_pending}
 
@@ -1527,6 +1552,9 @@ def create_app(download_dir, auth_token: str | None = None,
 
     @app.get("/jobs")
     def list_jobs(mgr: JobManager = Depends(require_auth)):
+        if not _boot_flags["jobs"]:
+            _boot_flags["jobs"] = True
+            _boot_mark("jobs_first_served")
         # bypass fastapi's recursive jsonable_encoder: every field on a
         # redacted job is already a JSON primitive
         return JSONResponse({"jobs": [redact_job(j) for j in mgr.list()]})

@@ -11,10 +11,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-import yt_dlp
-
 from . import job_files, job_intents, job_rescue, job_runner, job_store
-from .extract import extract_info
 from .job_intents import (
     FORMAT_INTENTS, NO_FFMPEG_PICK, _AlreadyInLibrary, _Cancelled, _DiskFull,
     _MUX_PPS, _PP_LABELS, _default_format, _drop_subtitles, _is_chain_error,
@@ -49,9 +46,23 @@ def _stat_size(job: dict) -> int | None:
     return job_store._stat_size(job)
 
 
+def __getattr__(name: str):
+    if name == "yt_dlp":
+        import yt_dlp as _yt_dlp
+        globals()["yt_dlp"] = _yt_dlp
+        return _yt_dlp
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def extract_info(*args, **kwargs):
+    from .extract import extract_info as _real
+    return _real(*args, **kwargs)
+
+
 def _tail_matches(part: Path, url: str, opts: dict) -> bool:
     """Range probe using live `jobs.yt_dlp.YoutubeDL`."""
-    return job_rescue._tail_matches(part, url, opts, ydl_factory=yt_dlp.YoutubeDL)
+    ydl_mod = globals().get("yt_dlp") or __getattr__("yt_dlp")
+    return job_rescue._tail_matches(part, url, opts, ydl_factory=ydl_mod.YoutubeDL)
 
 
 class JobManager:
@@ -106,7 +117,9 @@ class JobManager:
         with self._db_lock:
             job_store.init_db(
                 self._con, self.db_path, jobs_out=self._jobs,
-                persisted_ids=self._persisted_ids, row_to_job_fn=self._row_to_job)
+                persisted_ids=self._persisted_ids,
+                row_to_job_fn=lambda r: job_store.row_to_job(
+                    r, stat_size_fn=lambda _: None))
 
     def _scrub_persisted_cookies(self) -> bool:
         return job_store.scrub_persisted_cookies(self._con)

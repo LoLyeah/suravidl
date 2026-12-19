@@ -1,11 +1,16 @@
 """Metadata probe via yt-dlp as a module."""
 from __future__ import annotations
 
-import yt_dlp  # tests monkeypatch probe.yt_dlp.YoutubeDL — keep the name
-
-from .extract import extract_info
-
 MAX_ENTRIES = 500
+
+
+def __getattr__(name: str):
+    if name == "yt_dlp":
+        import yt_dlp as _yt_dlp
+
+        globals()["yt_dlp"] = _yt_dlp
+        return _yt_dlp
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # yt-dlp preserves the request shape it used inside the payload it returns:
@@ -61,6 +66,8 @@ def probe(url: str, extra_headers: dict | None = None,
         if key in PROTECTED_PROBE_KEYS:
             continue
         opts[key] = value
+    from .extract import extract_info
+
     info = extract_info(opts, url, download=False) or {}
 
     if info.get("_type") == "playlist" or info.get("entries"):
