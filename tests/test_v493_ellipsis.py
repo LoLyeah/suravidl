@@ -35,8 +35,8 @@ def test_the_whole_path_is_reachable():
     assert '$("setDir").title = path;' in APP
 
 
-def test_the_face_rule_is_untouched():
-    """The mono voice on machine inputs is a recorded system rule."""
+def test_the_face_rule_follows_the_ui_voice():
+    """The mono voice moved off the inputs; logs and the token keep it."""
     HTML = (ROOT / "src" / "suravidl_engine" / "web" / "index.html").read_text()
     for i in ("setDir", "setRateLimit", "setProxy"):
-        assert f'id="{i}" class="mono"' in HTML, i
+        assert f'id="{i}" class="mono"' not in HTML, i

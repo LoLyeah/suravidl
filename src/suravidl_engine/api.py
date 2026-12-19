@@ -853,6 +853,17 @@ def create_app(download_dir, auth_token: str | None = None,
                 status_code=501, detail="ffmpeg ships inside the Android app")
         return tools.start_download()
 
+    @app.get("/tools/ffmpeg/check")
+    def ffmpeg_check(_mgr: JobManager = Depends(require_auth)):
+        """Ask upstream whether a newer ffmpeg is out; say what we can install."""
+        tools = _load_tools()
+        if tools is None:
+            return {"installed": True, "version": "", "pinned": "",
+                    "latest": None, "update_available": False,
+                    "can_install": False,
+                    "error": "ffmpeg ships inside the Android app"}
+        return tools.check_update()
+
     @app.post("/tools/ffmpeg/remove")
     def ffmpeg_remove(_mgr: JobManager = Depends(require_auth)):
         """Delete the app's own copy — a system ffmpeg is never touched."""

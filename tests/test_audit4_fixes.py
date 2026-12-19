@@ -254,10 +254,13 @@ def test_the_rail_stays_put_on_wide_screens():
     assert "position: sticky; top: 74px; align-self: start;" in CSS
 
 
-def test_machine_string_inputs_wear_the_machine_voice():
-    assert "input.mono { font-family:" in CSS
+def test_machine_string_inputs_speak_in_the_ui_voice():
+    # the path, speed and proxy fields now use the normal field font; the
+    # mono voice stays on the log view and the API token readout
     for i in ("setDir", "setRateLimit", "setProxy"):
-        assert f'id="{i}" class="mono"' in HTML, i
+        assert f'id="{i}"' in HTML, i
+        assert f'id="{i}" class="mono"' not in HTML, i
+    assert 'id="logView" class="logs mono"' in HTML
 
 
 def test_reduced_motion_keeps_the_documented_kill():

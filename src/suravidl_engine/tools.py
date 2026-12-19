@@ -15,6 +15,7 @@ import gzip
 import hashlib
 import os
 import platform as _platform
+import re
 import stat
 import sys
 import threading
@@ -25,6 +26,7 @@ from pathlib import Path
 VERSION = "b6.1.1"
 BASE = ("https://github.com/eugeneware/ffmpeg-static/releases/download/"
         f"{VERSION}")
+LATEST = "https://github.com/eugeneware/ffmpeg-static/releases/latest"
 
 # (sys.platform, machine) -> (asset stem, sha256 of the .gz, sha256 of the binary)
 TOOLS: dict[tuple[str, str], tuple[str, str, str]] = {
@@ -123,6 +125,73 @@ def status() -> dict:
         "version": ver,
         "download": live,
     }
+
+
+def _vkey(tag: str) -> tuple[int, ...]:
+    """`b6.1.1` → (6, 1, 1); anything unparseable is not comparable."""
+    m = re.match(r"^b?(\d+(?:\.\d+)*)$", (tag or "").strip())
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def _vcmp(a: str, b: str) -> int:
+    """-1 / 0 / 1 between two release tags; 0 when either cannot be read."""
+    ka, kb = _vkey(a), _vkey(b)
+    if not ka or not kb:
+        return 0
+    n = max(len(ka), len(kb))
+    ka += (0,) * (n - len(ka))
+    kb += (0,) * (n - len(kb))
+    return (ka > kb) - (ka < kb)
+
+
+def latest_upstream_tag(timeout: float = 8.0) -> str:
+    """The newest ffmpeg-static tag, read from the release redirect.
+
+    `releases/latest` 302s to `/releases/tag/<tag>` — the same CDN path the
+    app updater uses, so the anonymous REST limit never applies.
+    """
+    req = urllib.request.Request(LATEST, headers={"User-Agent": "suravidl"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        final = resp.geturl() or ""
+    marker = "/releases/tag/"
+    if marker not in final:
+        raise ValueError("no release tag in the redirect")
+    return final.split(marker, 1)[1].split("?", 1)[0].strip("/")
+
+
+def check_update() -> dict:
+    """Is a newer ffmpeg out, and can this app install one? (user-asked only)
+
+    Upstream can publish a build newer than the one this app knows how to
+    verify; the pins in TOOLS only cover VERSION. Say so instead of fetching
+    something unverified: `can_install` is true only when the pinned build is
+    newer than the installed copy (then the normal Download path updates it).
+    """
+    st = status()
+    out = {
+        "installed": st["installed"],
+        "version": st["version"],
+        "pinned": VERSION,
+        "latest": None,
+        "update_available": False,
+        "can_install": False,
+        "error": None,
+    }
+    if on_android():
+        out["error"] = "ffmpeg ships inside the Android app"
+        return out
+    try:
+        latest = latest_upstream_tag()
+    except Exception as e:  # noqa: BLE001 - the row says what happened
+        out["error"] = f"{type(e).__name__}: {e}"
+        return out
+    out["latest"] = latest
+    if not st["installed"]:
+        return out
+    newest = latest if _vcmp(latest, VERSION) > 0 else VERSION
+    out["update_available"] = _vcmp(newest, st["version"]) > 0
+    out["can_install"] = _vcmp(VERSION, st["version"]) > 0
+    return out
 
 
 def _set(state: str, pct: int = 0, error: str | None = None) -> None:

@@ -760,6 +760,10 @@ input[type="text"], input[type="number"], input[type="search"], textarea {
   background: var(--input-bg); border: 1px solid var(--line);
   color: var(--text); font: inherit; font-size: 13.5px;
 }
+/* the native stepper arrows stay visible: follow the plate, not the OS
+   (a dark-mode spinner on a dark well was invisible) */
+input[type="number"] { color-scheme: dark; }
+html[data-theme="light"] input[type="number"] { color-scheme: light; }
 textarea { width: 100%; resize: vertical; font: 12.5px/1.5 "Martian Mono", ui-monospace, Menlo, Consolas, monospace; }
 select {
   width: 100%; font: inherit; font-size: 13px; padding: 9px 34px 9px 10px;

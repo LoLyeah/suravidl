@@ -969,7 +969,26 @@ const STRINGS = { en: {}, id: {
   "No downloads match \"{q}\".": "Tidak ada unduhan yang cocok dengan \"{q}\".",
   "Don't download a video you already have": "Jangan unduh video yang sudah kamu punya",
   "matched by the site's own id — the earlier file must still be on disk":
-    "dicocokkan lewat id situs — file sebelumnya harus masih ada di disk"
+    "dicocokkan lewat id situs — file sebelumnya harus masih ada di disk",
+  "What these do": "Apa fungsi ini",
+  "what the network controls do": "apa fungsi kontrol jaringan",
+  "The four dials behind how downloads use the network.":
+    "Empat pengatur cara unduhan memakai jaringan.",
+  "Splits one video into pieces and fetches several at once. Faster on large HLS/DASH streams; on a slow or strict site, 1 is safest.":
+    "Memecah satu video menjadi beberapa bagian dan mengunduhnya sekaligus. Lebih cepat untuk stream HLS/DASH besar; di situs yang lambat atau ketat, 1 paling aman.",
+  "How many times a failed request is tried again before the download gives up. Helps on a flaky connection; an expired link still needs a fresh page.":
+    "Berapa kali permintaan yang gagal dicoba lagi sebelum unduhan menyerah. Berguna di koneksi tidak stabil; tautan yang kedaluwarsa tetap perlu halaman baru.",
+  "A ceiling in bytes per second — 500K or 2M — so downloads leave room for browsing and calls. Blank means no limit.":
+    "Batas dalam byte per detik — 500K atau 2M — supaya unduhan menyisakan ruang untuk browsing dan panggilan. Kosong berarti tanpa batas.",
+  "Routes downloads through an HTTP or SOCKS5 proxy, written like socks5://127.0.0.1:1080. Blank connects directly.":
+    "Melewatkan unduhan lewat proxy HTTP atau SOCKS5, ditulis seperti socks5://127.0.0.1:1080. Kosong berarti koneksi langsung.",
+  "Saved changes apply to downloads that start after you press Save.":
+    "Perubahan yang disimpan berlaku untuk unduhan yang mulai setelah kamu menekan Simpan.",
+  "Proxy": "Proksi",
+  "update available: {version}": "pembaruan tersedia: {version}",
+  "Update ({size})": "Perbarui ({size})",
+  "newer build available: {version} — it comes with a suravidl update":
+    "build lebih baru tersedia: {version} — hadir lewat pembaruan suravidl"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1759,12 +1778,15 @@ async function setLanguage(lang) {
     LANG = s.language === "id" ? "id" : "en";
     applyLanguageChrome();
     relabelUI();
-    // the manual is built on open, so drop it and let it rebuild in the new
-    // language; if it is on screen, rebuild it now rather than blank it
-    const hp = $("tplHelpBox");
-    if (hp) {
-      hp.replaceChildren();
-      if (!hp.classList.contains("hidden")) fillTemplateHelp();
+    // the manuals are built on open, so drop them and let them rebuild in
+    // the new language; any that is on screen rebuilds now rather than blanks
+    for (const [boxId, fill] of [["tplHelpBox", fillTemplateHelp],
+                                 ["netHelpBox", fillNetworkHelp]]) {
+      const hp = $(boxId);
+      if (hp) {
+        hp.replaceChildren();
+        if (!hp.classList.contains("hidden")) fill();
+      }
     }
     toast(t("Language: {name}",
             { name: s.language === "id" ? "Indonesia" : "English" }), "info");
@@ -3469,9 +3491,45 @@ initDiagnostics();
 /* ---------- ffmpeg, fetched on demand (v0.47.13 "the tool") ----------
    Not bundled: the installers stay small. The row says whether one is
    reachable, offers the pinned static build when it is not, and removes
-   only the app's own copy. */
+   only the app's own copy. "Check now" asks upstream for its newest tag
+   and says plainly whether this app can install it. */
+let FF_CHECK = null;   // last answer from "Check now" for this row
+
+function renderFfmpegCheck(st) {
+  const note = $("ffNote"), get = $("ffGet");
+  if (!note) return;
+  const r = FF_CHECK;
+  if (!r || !st || !st.installed || !st.download ||
+      st.download.state === "downloading" || st.download.state === "unpacking") {
+    note.classList.add("hidden");
+    note.textContent = "";
+    return;
+  }
+  note.classList.remove("hidden");
+  if (r.error) {
+    note.textContent = t("could not check");
+    return;
+  }
+  if (r.update_available && r.can_install) {
+    note.textContent = t("update available: {version}", { version: r.pinned });
+    if (get) {
+      get.textContent = t("Update ({size})", { size: "~25 MB" });
+      get.classList.remove("hidden");
+    }
+    return;
+  }
+  if (r.update_available) {
+    note.textContent = t("newer build available: {version} — it comes with a suravidl update",
+                         { version: r.latest || "" });
+    if (get) get.classList.add("hidden");
+    return;
+  }
+  note.textContent = t("up to date") + " · " + t("checked {when}", { when: t("just now") });
+}
+
 async function refreshFfmpeg() {
   const stateEl = $("ffState"), get = $("ffGet"), rem = $("ffRemove"), meta = $("ffMeta");
+  const chk = $("ffCheck");
   if (!stateEl) return;
   // the APK ships ffmpeg; showing a download button there would be a lie
   // (v0.47.14 — the engine also answers 501, this just hides the row)
@@ -3489,15 +3547,19 @@ async function refreshFfmpeg() {
       : t("downloading… {pct}%", { pct: d.pct || 0 });
     get.classList.add("hidden");
     rem.classList.add("hidden");
+    if (chk) chk.classList.add("hidden");
     meta.textContent = t("a static build from ffmpeg-static, pinned by checksum");
+    renderFfmpegCheck(st);
     setTimeout(refreshFfmpeg, 800);
     return;
   }
   if (st.installed) {
     stateEl.textContent = t("installed") + (st.version ? " · " + st.version : "");
     meta.textContent = st.path;
+    if (chk) chk.classList.remove("hidden");
     get.classList.add("hidden");
     rem.classList.remove("hidden");
+    renderFfmpegCheck(st);
     return;
   }
   stateEl.textContent = d.state === "error"
@@ -3506,9 +3568,11 @@ async function refreshFfmpeg() {
   meta.textContent = st.supported
     ? t("the best quality needs it to join video and audio")
     : t("no build for this platform ({p})", { p: st.platform });
+  if (chk) chk.classList.add("hidden");
   get.classList.toggle("hidden", !st.supported);
   get.textContent = t("Download ({size})", { size: "~25 MB" });
   rem.classList.add("hidden");
+  renderFfmpegCheck(st);
 }
 
 function initFfmpegRow() {
@@ -3516,6 +3580,7 @@ function initFfmpegRow() {
   $("ffGet").onclick = async () => {
     const b = $("ffGet");
     b.disabled = true;
+    FF_CHECK = null;
     try {
       await api("/tools/ffmpeg", { method: "POST" });
     } catch (e) {
@@ -3525,7 +3590,22 @@ function initFfmpegRow() {
     }
     refreshFfmpeg();
   };
+  if ($("ffCheck")) {
+    $("ffCheck").onclick = async () => {
+      const b = $("ffCheck");
+      b.disabled = true;
+      try {
+        FF_CHECK = await api("/tools/ffmpeg/check");
+      } catch (e) {
+        FF_CHECK = { error: e.message || "could not check" };
+      } finally {
+        b.disabled = false;
+      }
+      refreshFfmpeg();
+    };
+  }
   $("ffRemove").onclick = async () => {
+    FF_CHECK = null;
     try {
       await api("/tools/ffmpeg/remove", { method: "POST" });
     } catch (_) { /* the refresh below says what is true */ }
@@ -6665,7 +6745,7 @@ function tplHelpList(rows) {
   const list = el("dl", "hplist");
   for (const [code, what] of rows) {
     const row = el("div", "hprow");
-    row.append(el("dt", "", code), el("dd", "", t(what)));
+    row.append(el("dt", "", t(code)), el("dd", "", t(what)));
     list.append(row);
   }
   return list;
@@ -6683,21 +6763,45 @@ function fillTemplateHelp() {
   );
 }
 
-const tplHelpBtn = $("tplHelp");
-if (tplHelpBtn) {
-  tplHelpBtn.onclick = () => {
-    fillTemplateHelp();
-    const open = $("tplHelpBox").classList.toggle("hidden") === false;
-    tplHelpBtn.setAttribute("aria-expanded", open ? "true" : "false");
+/* ---------- the network tab's own manual ---------- */
+// the four controls that change how downloads talk to the network; each
+// had a one-line hint or only a placeholder, and no place that said what
+// the numbers actually trade off.
+const NET_HELP = [
+  ["Parallel fragments", "Splits one video into pieces and fetches several at once. Faster on large HLS/DASH streams; on a slow or strict site, 1 is safest."],
+  ["Retries", "How many times a failed request is tried again before the download gives up. Helps on a flaky connection; an expired link still needs a fresh page."],
+  ["Speed limit", "A ceiling in bytes per second — 500K or 2M — so downloads leave room for browsing and calls. Blank means no limit."],
+  ["Proxy", "Routes downloads through an HTTP or SOCKS5 proxy, written like socks5://127.0.0.1:1080. Blank connects directly."],
+];
+
+function fillNetworkHelp() {
+  const box = $("netHelpBox");
+  if (!box || box.childElementCount) return;      // built once per language
+  box.append(
+    el("p", "hp-title", t("The four dials behind how downloads use the network.")),
+    tplHelpList(NET_HELP),
+    el("p", "hp-note", t("Saved changes apply to downloads that start after you press Save.")),
+  );
+}
+
+function wireHelp(btnId, boxId, fill) {
+  const btn = $(btnId);
+  const box = $(boxId);
+  if (!btn || !box) return;
+  btn.onclick = () => {
+    fill();
+    const open = box.classList.toggle("hidden") === false;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
   };
   document.addEventListener("keydown", (e) => {
-    const box = $("tplHelpBox");
-    if (e.key !== "Escape" || !box || box.classList.contains("hidden")) return;
+    if (e.key !== "Escape" || box.classList.contains("hidden")) return;
     box.classList.add("hidden");
-    tplHelpBtn.setAttribute("aria-expanded", "false");
-    tplHelpBtn.focus();
+    btn.setAttribute("aria-expanded", "false");
+    btn.focus();
   });
 }
+wireHelp("tplHelp", "tplHelpBox", fillTemplateHelp);
+wireHelp("netHelp", "netHelpBox", fillNetworkHelp);
 wireMotionNote();
 
 /** The settings form as an API payload — ONE builder, two readers: Save

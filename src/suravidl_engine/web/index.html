@@ -550,7 +550,7 @@
       <div class="field">
         <label class="lbl" for="setDir" data-i18n="Download folder">Download folder</label>
         <div class="jrow">
-          <input id="setDir" class="mono" type="text" spellcheck="false"/>
+          <input id="setDir" type="text" spellcheck="false"/>
           <button id="browseDir" class="btn sm hidden" type="button" data-i18n="Browse…">Browse…</button>
         </div>
       </div>
@@ -600,10 +600,12 @@
         <div class="updrow">
           <span id="ffState" class="small" data-i18n="checking…">checking…</span>
           <span class="spacer"></span>
+          <button id="ffCheck" class="ghost-sm hidden" type="button" data-i18n="Check now">Check now</button>
           <button id="ffRemove" class="ghost-sm hidden" type="button" data-i18n="Remove">Remove</button>
           <button id="ffGet" class="btn sm hidden" type="button" data-i18n="Download">Download</button>
         </div>
         <div id="ffMeta" class="muted small updmeta"></div>
+        <div id="ffNote" class="muted small updmeta hidden"></div>
       </div>
 
       <div class="field">
@@ -784,6 +786,16 @@
       </div><!-- /spanel-presets -->
 
       <div class="spanel hidden" id="spanel-network" role="tabpanel" aria-labelledby="stabNetwork">
+        <div class="field">
+          <div class="lblrow">
+            <span class="lbl" data-i18n="What these do">What these do</span>
+            <button id="netHelp" class="help" type="button" aria-expanded="false"
+                    aria-controls="netHelpBox"
+                    data-i18n-aria="what the network controls do"
+                    data-i18n-title="what the network controls do">?</button>
+          </div>
+          <div id="netHelpBox" class="helppanel hidden" role="note"></div>
+        </div>
         <div class="field row">
           <label class="lbl" for="setFragments" data-i18n="Parallel fragments">Parallel fragments</label>
           <input id="setFragments" type="number" min="1" max="16" aria-describedby="setFragmentsHint"/>
@@ -796,11 +808,11 @@
         </div>
         <div class="field row">
           <label class="lbl" for="setRateLimit" data-i18n="Speed limit">Speed limit</label>
-          <input id="setRateLimit" class="mono" type="text" spellcheck="false" placeholder="e.g. 2M (blank = unlimited)" data-i18n-ph="e.g. 2M (blank = unlimited)"/>
+          <input id="setRateLimit" type="text" spellcheck="false" placeholder="e.g. 2M (blank = unlimited)" data-i18n-ph="e.g. 2M (blank = unlimited)"/>
         </div>
         <div class="field row">
           <label class="lbl" for="setProxy" data-i18n="Proxy">Proxy</label>
-          <input id="setProxy" class="mono" type="text" spellcheck="false"
+          <input id="setProxy" type="text" spellcheck="false"
                  placeholder="socks5://127.0.0.1:1080 (blank = direct)" data-i18n-ph="socks5://127.0.0.1:1080 (blank = direct)"/>
         </div>
       </div><!-- /spanel-network -->
