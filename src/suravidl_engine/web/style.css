@@ -1426,12 +1426,14 @@ details.card { padding: 0 18px 6px; }
 html[data-theme="light"] .modal { box-shadow: var(--shadow), inset 0 1px 0 var(--glass-hi),
   0 0 0 100vmax rgba(30, 29, 24, .30); }
 @keyframes modalIn { from { opacity: 0; transform: translateY(10px); } }
-.overlay.closing { animation: none; opacity: 0; transition: opacity var(--t-fast) var(--e-in); }
+.overlay.closing { animation: none; opacity: 0; pointer-events: none; transition: opacity var(--t-fast) var(--e-in); }
 .overlay.closing .modal {
   /* the exit accelerates out (--e-in), it does not linger (v0.42.1) */
   animation: none; opacity: 0; transform: scale(.97) translateY(6px);
   transition: transform var(--t-fast) var(--e-in), opacity var(--t-fast) var(--e-in);
 }
+/* confirm sits above every other overlay regardless of DOM order */
+#confirmModal { z-index: 80; }
 .modal.narrow { width: min(460px, 100%); }
 .modal.wide { max-width: 760px; }
 .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -1797,8 +1799,15 @@ footer .linkbtn { color: var(--accent-ink); }
 }
 .faq-item[open] .faq-body { opacity: 1; }
 
-#tourShade { position: fixed; inset: 0; z-index: 1400; pointer-events: none; }
+#tourShade {
+  position: fixed; inset: 0; z-index: 1400; pointer-events: none;
+  animation: fade var(--t-base) var(--e-out) none;
+}
 #tourShade.hidden { display: none; }
+#tourShade.closing {
+  animation: none; opacity: 0;
+  transition: opacity var(--t-fast) var(--e-in);
+}
 .tour-ring {
   position: fixed; border: 2px solid var(--accent); border-radius: 14px;
   box-shadow: 0 0 0 100vmax rgba(5, 7, 10, .55);
@@ -1819,6 +1828,13 @@ footer .linkbtn { color: var(--accent-ink); }
   -webkit-backdrop-filter: var(--glass-blur);
   background-image: var(--glass-gloss);
   box-shadow: var(--shadow), inset 0 1px 0 var(--glass-hi);
+}
+#tourShade .tour-card {
+  animation: modalIn var(--t-base) var(--e-out) none;
+}
+#tourShade.closing .tour-card {
+  animation: none; opacity: 0; transform: scale(.97) translateY(6px);
+  transition: transform var(--t-fast) var(--e-in), opacity var(--t-fast) var(--e-in);
 }
 .tour-count {
   font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase;

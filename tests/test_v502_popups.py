@@ -1,0 +1,365 @@
+"""v0.50.2 popup open/close transition regression tests.
+
+The popup audit (after 3b639f8 fixed the FAQ bay door) reproduced five real
+defects in Chromium against the shared overlay lifecycle and tour:
+
+1. Closing any modal mid-open snapped straight to `opacity: 0` and
+   `scale(.97) translateY(6px)` with zero CSS transition, because
+   `.overlay.closing` set `animation: none` and the end state in the same
+   style change (also a classic WebKit snap risk even after settle).
+2. `#tourShade` had no open or close transition at all — it blinked in/out
+   via `display: none`.
+3. Under `prefers-reduced-motion: reduce`, `closeModal()`, `closePlayer()`,
+   and `dismiss()` still scheduled a `setTimeout(..., 0)` and left `.closing`
+   / `.leaving` on the element for a tick instead of settling synchronously.
+4. Nested Escape and focus handoffs misbehaved: a single Escape closed both
+   `#playModal` and `#folderModal`, `#confirmModal` (DOM #2, z-index 70)
+   rendered under six later overlays, `openExtGuide()` lost the trigger focus
+   and let the closing FAQ steal focus 170 ms later, and `#diagModal` /
+   `#faqModal` lacked backdrop click handlers.
+5. `.overlay.closing` remained interactive (`pointer-events: auto`), so a tap
+   on a fading dialog could hit it mid-exit.
+
+These tests pin the repaired CSS/JS contracts and run a dependency-free Node
+simulation of the real `openModal`/`closeModal`/`dismiss` helpers.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "src" / "suravidl_engine" / "web"
+APP = (WEB / "app.js").read_text(encoding="utf-8")
+CSS = (WEB / "style.css").read_text(encoding="utf-8")
+HTML = (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def _block(marker: str, text: str = CSS) -> str:
+    i = text.index(marker)
+    start = text.index("{", i)
+    depth, j = 0, start
+    while j < len(text):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:j + 1]
+        j += 1
+    raise AssertionError(f"unbalanced braces after {marker}")
+
+
+def _fn(name: str) -> str:
+    i = APP.index("function " + name)
+    return APP[i:].split("\nfunction ", 1)[0]
+
+
+def test_overlay_closing_blocks_clicks_and_confirm_stacks_above():
+    closing = _block(".overlay.closing {")
+    assert "pointer-events: none" in closing
+    assert "var(--e-in)" in closing
+    confirm = _block("#confirmModal {")
+    assert "z-index: 80" in confirm
+
+
+def test_tour_shade_has_open_and_close_transitions_without_ring_transition():
+    shade = _block("#tourShade {")
+    assert "animation: fade var(--t-base) var(--e-out) none" in shade
+    shade_close = _block("#tourShade.closing {")
+    assert "animation: none" in shade_close
+    assert "opacity: 0" in shade_close
+    assert "transition: opacity var(--t-fast) var(--e-in)" in shade_close
+    card_open = _block("#tourShade .tour-card {")
+    assert "animation: modalIn var(--t-base) var(--e-out) none" in card_open
+    card_close = _block("#tourShade.closing .tour-card {")
+    assert "animation: none" in card_close
+    assert "opacity: 0" in card_close
+    assert "transform: scale(.97) translateY(6px)" in card_close
+    assert "var(--t-fast) var(--e-in)" in card_close
+    # .tour-ring itself must remain transition-free (v0.50 perf rule)
+    assert "transition" not in _block(".tour-ring {")
+
+
+def test_every_overlay_has_backdrop_click_and_no_raw_hidden_toggle():
+    modal_ids = re.findall(r'<div id="([^"]+)" class="overlay hidden"', HTML)
+    assert set(modal_ids) == {
+        "diagModal", "confirmModal", "folderModal", "playModal",
+        "whatsNewModal", "logModal", "faqModal", "extModal",
+    }
+    for mid in modal_ids:
+        assert f'$("{mid}").classList.add("hidden")' not in APP, mid
+        assert f'$("{mid}").classList.remove("hidden")' not in APP, mid
+    assert "diagModal.onclick" in APP
+    assert "faqModal.onclick" in APP
+
+
+def test_nested_escape_and_reduced_motion_guards_are_wired():
+    assert "function topOverlay(" in APP
+    assert "function isTopModal(" in APP
+    assert "if (e.key === \"Escape\" && isTopModal(modal) && !modal.classList.contains(\"closing\"))" in APP
+    assert "if (e.key === \"Escape\" && isTopModal($(\"playModal\")) && !$(\"playModal\").classList.contains(\"closing\"))" in APP
+    # Global Escape routes top playModal through closePlayer() and respects closing state
+    esc_block = APP[APP.index('document.addEventListener("keydown", (e) => {\n  if (e.key !== "Escape")'):]
+    esc_block = esc_block[:esc_block.index("\n});") + 4]
+    assert "topOverlay(openAll)" in esc_block
+    assert 'if (top && top.classList.contains("closing")) return;' in esc_block
+    assert 'if (top === $("playModal")) { closePlayer(); return; }' in esc_block
+    # Reduced-motion immediate paths
+    assert "if (motionMs(1) === 0)" in _fn("dismiss")
+    assert "if (motionMs(1) === 0)" in _fn("closeModal")
+    assert "if (motionMs(1) === 0)" in _fn("tourEnd")
+    assert "const clearDelay = motionMs(180);" in _fn("closePlayer")
+
+
+def test_modal_lifecycle_state_machine_in_node():
+    start = APP.index("function dismiss(")
+    end = APP.index("/* ---------- clipboard ---------- */")
+    src = APP[start:end]
+    script = r"""
+const assert = require("node:assert/strict");
+""" + src + r"""
+
+let nextTimer = 1;
+const timers = new Map();
+let reduced = false;
+let overlays = [];
+let keyListeners = [];
+let activeEl = null;
+const byId = new Map();
+let reflows = 0;
+
+global.motionMs = (ms) => (reduced ? 0 : ms);
+global.setTimeout = (fn, ms) => {
+  const id = nextTimer++;
+  timers.set(id, { fn, ms });
+  return id;
+};
+global.clearTimeout = (id) => { timers.delete(id); };
+global.getComputedStyle = (el) => ({
+  opacity: el._liveOpacity ?? "1",
+  transform: el._liveTransform ?? "none",
+});
+global.$ = (id) => byId.get(id) || null;
+global.document = {
+  get activeElement() { return activeEl; },
+  contains(el) { return !!el && el._connected !== false; },
+  querySelectorAll(sel) {
+    if (sel === ".overlay:not(.hidden)") return overlays.filter((o) => !o.classList.contains("hidden"));
+    if (sel === ".overlay:not(.hidden):not(.closing)") return overlays.filter((o) => !o.classList.contains("hidden") && !o.classList.contains("closing"));
+    return [];
+  },
+  addEventListener(ev, fn) { if (ev === "keydown") keyListeners.push(fn); },
+  removeEventListener(ev, fn) { if (ev === "keydown") keyListeners = keyListeners.filter((f) => f !== fn); },
+};
+
+function makeClassList(initial = []) {
+  const s = new Set(initial);
+  return {
+    add(...xs) { xs.forEach((x) => s.add(x)); },
+    remove(...xs) { xs.forEach((x) => s.delete(x)); },
+    contains(x) { return s.has(x); },
+    _raw() { return [...s]; },
+  };
+}
+
+function makeButton(id, owner) {
+  return {
+    id,
+    disabled: false,
+    offsetParent: {},
+    _connected: true,
+    focusedCount: 0,
+    focusOpts: null,
+    focus(opts) { activeEl = this; this.focusedCount++; this.focusOpts = opts || null; },
+    closest(sel) {
+      if (sel === ".overlay.closing" && owner && owner.classList.contains("closing")) return owner;
+      return null;
+    },
+  };
+}
+
+function makeModal(id) {
+  const listeners = new Map();
+  const card = {
+    style: { opacity: "", transform: "", animation: "" },
+    _liveOpacity: "1",
+    _liveTransform: "none",
+  };
+  const m = {
+    id,
+    style: { opacity: "", animation: "" },
+    _liveOpacity: "1",
+    _closeTimer: 0,
+    _closeEnd: null,
+    _trap: null,
+    _returnFocus: null,
+    classList: makeClassList(["overlay", "hidden"]),
+    buttons: [],
+    get offsetWidth() { reflows++; return 100; },
+    querySelector(sel) { return sel === ".modal" ? card : null; },
+    querySelectorAll() { return this.buttons; },
+    contains(el) { return this.buttons.includes(el); },
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    removeEventListener(ev, fn) {
+      if (!listeners.has(ev)) return;
+      listeners.set(ev, listeners.get(ev).filter((f) => f !== fn));
+    },
+    listenerCount(ev) { return (listeners.get(ev) || []).length; },
+    dispatch(ev, payload) {
+      for (const fn of [...(listeners.get(ev) || [])]) fn(payload);
+    },
+    card,
+  };
+  m.buttons.push(makeButton(id + "Btn1", m));
+  m.buttons.push(makeButton(id + "Btn2", m));
+  byId.set(id, m);
+  overlays.push(m);
+  return m;
+}
+
+function flushTimers() {
+  for (const [id, entry] of [...timers.entries()]) {
+    timers.delete(id);
+    entry.fn();
+  }
+}
+
+const confirmModal = makeModal("confirmModal");
+const faqModal = makeModal("faqModal");
+const extModal = makeModal("extModal");
+const faqTrigger = makeButton("faqBtn", null);
+
+// 1. Normal open -> close captures starting state, filters transitionend, cleans up
+activeEl = faqTrigger;
+openModal(faqModal);
+assert.equal(faqModal.classList.contains("hidden"), false);
+assert.equal(activeEl, faqModal.buttons[0]);
+assert.equal(faqModal.buttons[0].focusOpts?.preventScroll, true);
+assert.equal(keyListeners.length, 1);
+
+const beforeReflows = reflows;
+faqModal._liveOpacity = "0.52";
+faqModal.card._liveOpacity = "0.52";
+faqModal.card._liveTransform = "matrix(1, 0, 0, 1, 0, 4.79)";
+closeModal(faqModal);
+assert.ok(reflows > beforeReflows, "must force reflow between pinning start state and adding .closing");
+assert.equal(faqModal.classList.contains("closing"), true);
+assert.equal(faqModal.style.animation, "none");
+assert.equal(faqModal.style.opacity, "", "inline opacity cleared so CSS transition runs");
+assert.equal(faqModal.card.style.opacity, "");
+assert.equal(faqModal.card.style.transform, "");
+assert.equal(faqModal.listenerCount("transitionend"), 1);
+assert.equal(timers.size, 1);
+
+// Double close while closing is a no-op
+const origTimer = faqModal._closeTimer;
+closeModal(faqModal);
+assert.equal(faqModal._closeTimer, origTimer);
+assert.equal(faqModal.listenerCount("transitionend"), 1);
+assert.equal(timers.size, 1);
+
+// Wrong target / wrong property transitionend ignored
+faqModal.dispatch("transitionend", { target: faqModal.card, propertyName: "opacity" });
+faqModal.dispatch("transitionend", { target: faqModal, propertyName: "transform" });
+assert.equal(faqModal.classList.contains("hidden"), false);
+
+// Matching transitionend completes and cleans up everything
+faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+assert.equal(faqModal.classList.contains("hidden"), true);
+assert.equal(faqModal.classList.contains("closing"), false);
+assert.equal(faqModal.style.animation, "");
+assert.equal(faqModal.card.style.animation, "");
+assert.equal(faqModal.listenerCount("transitionend"), 0);
+assert.equal(timers.size, 0);
+assert.equal(keyListeners.length, 0);
+assert.equal(activeEl, faqTrigger);
+
+// 2. Reopen mid-close disarms timer/listener, clears inline style, preserves _returnFocus
+openModal(faqModal);
+closeModal(faqModal);
+assert.equal(timers.size, 1);
+activeEl = faqModal.buttons[1];
+openModal(faqModal);
+assert.equal(faqModal.classList.contains("closing"), false);
+assert.equal(faqModal.classList.contains("hidden"), false);
+assert.equal(faqModal.style.animation, "");
+assert.equal(timers.size, 0);
+assert.equal(faqModal.listenerCount("transitionend"), 0);
+assert.equal(faqModal._returnFocus, faqTrigger, "reopening mid-close preserves the original trigger");
+
+// Calling openModal when already open does not clobber _returnFocus
+const savedReturn = faqModal._returnFocus;
+activeEl = faqModal.buttons[0];
+openModal(faqModal);
+assert.equal(faqModal._returnFocus, savedReturn);
+
+// 3. Fallback timer closes when transitionend never fires
+closeModal(faqModal);
+assert.equal(timers.size, 1);
+flushTimers();
+assert.equal(faqModal.classList.contains("hidden"), true);
+assert.equal(faqModal.listenerCount("transitionend"), 0);
+assert.equal(timers.size, 0);
+
+// 4. Nested handoff: FAQ closes and extModal opens in same tick
+activeEl = faqTrigger;
+openModal(faqModal);
+activeEl = faqModal.buttons[1]; // user clicked "extension, step by step" inside FAQ
+closeModal(faqModal);
+openModal(extModal);
+assert.equal(extModal._returnFocus, faqTrigger, "extModal inherits FAQ's return target");
+assert.equal(activeEl, extModal.buttons[0]);
+faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+assert.equal(activeEl, extModal.buttons[0], "closing FAQ must not steal focus from extModal");
+closeModal(extModal);
+extModal.dispatch("transitionend", { target: extModal, propertyName: "opacity" });
+assert.equal(activeEl, faqTrigger, "closing extModal returns focus to faqBtn");
+
+// 5. topOverlay puts confirmModal above later DOM overlays
+openModal(faqModal);
+openModal(confirmModal);
+assert.equal(topOverlay(), confirmModal);
+assert.equal(isTopModal(confirmModal), true);
+assert.equal(isTopModal(faqModal), false);
+closeModal(confirmModal);
+confirmModal.dispatch("transitionend", { target: confirmModal, propertyName: "opacity" });
+closeModal(faqModal);
+faqModal.dispatch("transitionend", { target: faqModal, propertyName: "opacity" });
+
+// 6. Reduced motion: synchronous close & toast dismiss, zero timers, zero listeners
+reduced = true;
+activeEl = faqTrigger;
+openModal(faqModal);
+closeModal(faqModal);
+assert.equal(faqModal.classList.contains("hidden"), true);
+assert.equal(faqModal.classList.contains("closing"), false);
+assert.equal(timers.size, 0);
+assert.equal(faqModal.listenerCount("transitionend"), 0);
+assert.equal(activeEl, faqTrigger);
+
+let toastRemoved = false;
+const fakeToast = {
+  parentNode: {},
+  classList: makeClassList(["toast"]),
+  remove() { toastRemoved = true; this.parentNode = null; },
+};
+dismiss(fakeToast);
+assert.equal(toastRemoved, true);
+assert.equal(timers.size, 0);
+"""
+    env = os.environ.copy()
+    env.pop("NODE_OPTIONS", None)
+    res = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=15,
+    )
+    assert res.returncode == 0, f"node failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"

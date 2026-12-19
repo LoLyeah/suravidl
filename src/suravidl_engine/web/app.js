@@ -1363,6 +1363,10 @@ function motionMs(ms) {
 }
 function dismiss(t) {
   if (!t.parentNode || t.classList.contains("leaving")) return;
+  if (motionMs(1) === 0) {
+    t.remove();
+    return;
+  }
   t.classList.add("leaving");
   let done = false;
   const finish = () => {
@@ -1384,25 +1388,59 @@ function modalFocusables(m) {
     'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
     .filter((el) => !el.disabled && el.offsetParent !== null);
 }
+function clearModalMotion(m) {
+  m.style.opacity = "";
+  m.style.animation = "";
+  const card = m.querySelector(".modal");
+  if (card) {
+    card.style.opacity = "";
+    card.style.transform = "";
+    card.style.animation = "";
+  }
+}
+function topOverlay(list) {
+  const open = list || [...document.querySelectorAll(".overlay:not(.hidden)")];
+  if (!open.length) return null;
+  const cm = $("confirmModal");
+  if (cm && open.includes(cm)) return cm;
+  return open[open.length - 1];
+}
+function isTopModal(m) {
+  return topOverlay() === m;
+}
 function openModal(m) {
+  if (!m) return;
+  const wasClosed = m.classList.contains("hidden") || m.classList.contains("closing");
   clearTimeout(m._closeTimer);
   m._closeTimer = 0;
   if (m._closeEnd) {
     m.removeEventListener("transitionend", m._closeEnd);
     m._closeEnd = null;
   }
+  clearModalMotion(m);
   // a dialog is a room: focus moves in, Tab stays in, focus comes home when
   // it closes (v0.40.10 audit — aria-modal promised this and the code let
   // Tab wander into the page behind the overlay)
-  m._returnFocus = document.activeElement;
+  if (wasClosed) {
+    const active = document.activeElement;
+    // when handing off directly from a closing modal (FAQ → ext guide),
+    // return focus to what opened the first modal rather than a dying button
+    const closingHost = active && active.closest && active.closest(".overlay.closing");
+    m._returnFocus = (closingHost && closingHost._returnFocus) || active;
+  }
   m.classList.remove("hidden", "closing");
-  const first = modalFocusables(m)[0];
-  if (first) first.focus();
+  if (wasClosed) {
+    const first = modalFocusables(m)[0];
+    if (first) {
+      try { first.focus({ preventScroll: true }); }
+      catch (_) { first.focus(); }
+    }
+  }
   if (!m._trap) {
     m._trap = (e) => {
       if (e.key !== "Tab") return;
       const open = [...document.querySelectorAll(".overlay:not(.hidden)")];
-      if (open[open.length - 1] !== m) return;   // only the top card traps
+      if (topOverlay(open) !== m) return;   // only the top card traps
       const f = modalFocusables(m);
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
@@ -1421,7 +1459,9 @@ function openModal(m) {
   }
 }
 function closeModal(m) {
+  if (!m || m.classList.contains("hidden") || m.classList.contains("closing")) return;
   clearTimeout(m._closeTimer);
+  m._closeTimer = 0;
   if (m._closeEnd) {
     m.removeEventListener("transitionend", m._closeEnd);
     m._closeEnd = null;
@@ -1436,6 +1476,7 @@ function closeModal(m) {
       m.removeEventListener("transitionend", m._closeEnd);
       m._closeEnd = null;
     }
+    clearModalMotion(m);
     m.classList.remove("closing");
     m.classList.add("hidden");
     if (m._trap) {
@@ -1444,9 +1485,42 @@ function closeModal(m) {
     }
     const back = m._returnFocus;
     m._returnFocus = null;
-    if (back && document.contains(back)) back.focus();
+    if (back && document.contains(back)) {
+      const live = [...document.querySelectorAll(".overlay:not(.hidden):not(.closing)")];
+      const top = topOverlay(live);
+      // do not steal focus from a newer dialog that opened during close
+      if (!top || top.contains(back)) {
+        try { back.focus({ preventScroll: true }); }
+        catch (_) { back.focus(); }
+      }
+    }
   };
+  if (motionMs(1) === 0) {
+    finish();
+    return;
+  }
+  // Freeze the live animated opacity/transform before cancelling the open
+  // keyframe so CSS Transitions always has a real before-change state
+  // (closing mid-open snapped straight to 0 in Chromium and risks snapping on
+  // WebKit even after settle).
+  const card = m.querySelector(".modal");
+  const startOvOp = getComputedStyle(m).opacity;
+  const startCardOp = card ? getComputedStyle(card).opacity : "";
+  const startCardTf = card ? getComputedStyle(card).transform : "";
+  m.style.animation = "none";
+  m.style.opacity = startOvOp;
+  if (card) {
+    card.style.animation = "none";
+    card.style.opacity = startCardOp;
+    card.style.transform = startCardTf === "none" ? "translateY(0px)" : startCardTf;
+  }
+  void m.offsetWidth;
   m.classList.add("closing");
+  m.style.opacity = "";
+  if (card) {
+    card.style.opacity = "";
+    card.style.transform = "";
+  }
   m._closeEnd = (e) => {
     if (e.target === m && e.propertyName === "opacity") finish();
   };
@@ -1626,6 +1700,8 @@ function initDiagnostics() {
     }
   };
   if ($("diagClose")) $("diagClose").onclick = () => closeModal($("diagModal"));
+  const diagModal = $("diagModal");
+  if (diagModal) diagModal.onclick = (e) => { if (e.target === diagModal) closeModal(diagModal); };
 }
 
 /* ---------- confirm modal ---------- */
@@ -1642,10 +1718,16 @@ function askConfirm(message, { okText = "Confirm", danger = true } = {}) {
       document.removeEventListener("keydown", onKey);
       resolve(val);
     };
-    const onKey = (e) => { if (e.key === "Escape") done(false); };
+    const onKey = (e) => {
+      if (e.key === "Escape" && isTopModal(modal) && !modal.classList.contains("closing")) {
+        done(false);
+      }
+    };
     yes.onclick = () => done(true);
     no.onclick = () => done(false);
-    modal.onclick = (e) => { if (e.target === modal) done(false); };
+    modal.onclick = (e) => {
+      if (e.target === modal && !modal.classList.contains("closing")) done(false);
+    };
     document.addEventListener("keydown", onKey);
     openModal(modal);
   });
@@ -3655,7 +3737,9 @@ $("logCopy").onclick = async () => {
   if (modal) {
     modal.onclick = (e) => { if (e.target === modal) closeModal(modal); };
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !modal.classList.contains("hidden")) closeModal(modal);
+      if (e.key === "Escape" && isTopModal(modal) && !modal.classList.contains("closing")) {
+        closeModal(modal);
+      }
     });
   }
 }
@@ -5690,6 +5774,23 @@ let TOUR_ON = false;
 let TOUR_STEP = 0;
 let TOUR_RAF = 0;
 let TOUR_STEP_T = 0;
+let TOUR_CLOSE_T = 0;
+let TOUR_CLOSE_END = null;
+let TOUR_RETURN_FOCUS = null;
+
+function clearTourMotion() {
+  const shade = $("tourShade");
+  const card = $("tourCard");
+  if (shade) {
+    shade.style.opacity = "";
+    shade.style.animation = "";
+  }
+  if (card) {
+    card.style.opacity = "";
+    card.style.transform = "";
+    card.style.animation = "";
+  }
+}
 
 function tourPlace() {
   const step = TOUR[TOUR_STEP];
@@ -5774,29 +5875,92 @@ function tourEnd() {
   if (TOUR_RAF) { cancelAnimationFrame(TOUR_RAF); TOUR_RAF = 0; }
   clearTimeout(TOUR_STEP_T);
   TOUR_STEP_T = 0;
-  $("tourShade").classList.add("hidden");
-  const ring = $("tourRing");
-  if (ring) {
-    ring.classList.remove("tour-step");
-    ring.style.left = "";
-    ring.style.top = "";
-    ring.style.width = "";
-    ring.style.height = "";
-  }
-  const card = $("tourCard");
-  if (card) {
-    card.style.width = "";
-    card.style.left = "";
-    card.style.top = "";
-  }
   window.removeEventListener("resize", tourSchedulePlace);
   window.removeEventListener("scroll", tourSchedulePlace, true);
+  const shade = $("tourShade");
+  if (!shade || shade.classList.contains("hidden") || shade.classList.contains("closing")) return;
+  clearTimeout(TOUR_CLOSE_T);
+  TOUR_CLOSE_T = 0;
+  if (TOUR_CLOSE_END) {
+    shade.removeEventListener("transitionend", TOUR_CLOSE_END);
+    TOUR_CLOSE_END = null;
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(TOUR_CLOSE_T);
+    TOUR_CLOSE_T = 0;
+    if (TOUR_CLOSE_END) {
+      shade.removeEventListener("transitionend", TOUR_CLOSE_END);
+      TOUR_CLOSE_END = null;
+    }
+    clearTourMotion();
+    shade.classList.remove("closing");
+    shade.classList.add("hidden");
+    const ring = $("tourRing");
+    if (ring) {
+      ring.classList.remove("tour-step");
+      ring.style.left = "";
+      ring.style.top = "";
+      ring.style.width = "";
+      ring.style.height = "";
+    }
+    const card = $("tourCard");
+    if (card) {
+      card.style.width = "";
+      card.style.left = "";
+      card.style.top = "";
+    }
+    const back = TOUR_RETURN_FOCUS;
+    TOUR_RETURN_FOCUS = null;
+    if (back && document.contains(back)) {
+      try { back.focus({ preventScroll: true }); }
+      catch (_) { back.focus(); }
+    }
+  };
+  if (motionMs(1) === 0) {
+    finish();
+    return;
+  }
+  const card = $("tourCard");
+  const startShadeOp = getComputedStyle(shade).opacity;
+  const startCardOp = card ? getComputedStyle(card).opacity : "";
+  const startCardTf = card ? getComputedStyle(card).transform : "";
+  shade.style.animation = "none";
+  shade.style.opacity = startShadeOp;
+  if (card) {
+    card.style.animation = "none";
+    card.style.opacity = startCardOp;
+    card.style.transform = startCardTf === "none" ? "translateY(0px)" : startCardTf;
+  }
+  void shade.offsetWidth;
+  shade.classList.add("closing");
+  shade.style.opacity = "";
+  if (card) {
+    card.style.opacity = "";
+    card.style.transform = "";
+  }
+  TOUR_CLOSE_END = (e) => {
+    if (e.target === shade && e.propertyName === "opacity") finish();
+  };
+  shade.addEventListener("transitionend", TOUR_CLOSE_END);
+  TOUR_CLOSE_T = setTimeout(finish, motionMs(170));
 }
 
 function startTour() {
+  const shade = $("tourShade");
+  clearTimeout(TOUR_CLOSE_T);
+  TOUR_CLOSE_T = 0;
+  if (TOUR_CLOSE_END && shade) {
+    shade.removeEventListener("transitionend", TOUR_CLOSE_END);
+    TOUR_CLOSE_END = null;
+  }
+  clearTourMotion();
+  if (!TOUR_ON) TOUR_RETURN_FOCUS = document.activeElement;
   TOUR_ON = true;
   TOUR_STEP = 0;
-  $("tourShade").classList.remove("hidden");
+  shade.classList.remove("hidden", "closing");
   const ring = $("tourRing");
   if (ring) ring.classList.remove("tour-step");
   window.addEventListener("resize", tourSchedulePlace, { passive: true });
@@ -5810,6 +5974,8 @@ function wireWelcome() {
   on("tourBtn", startTour);
   on("faqClose", () => closeModal($("faqModal")));
   on("faqDone", () => closeModal($("faqModal")));
+  const faqModal = $("faqModal");
+  if (faqModal) faqModal.onclick = (e) => { if (e.target === faqModal) closeModal(faqModal); };
   on("tourSkip", tourEnd);
   on("tourBack", tourBack);
   on("tourNext", tourNext);
@@ -6700,6 +6866,12 @@ function closeSettings() {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const openAll = [...document.querySelectorAll(".overlay:not(.hidden)")];
+  const top = topOverlay(openAll);
+  if (top && top.classList.contains("closing")) return;
+  if (top === $("confirmModal")) return;
+  if (top === $("whatsNewModal") && wnVersion) { dismissWhatsNew(wnVersion); return; }
+  if (top === $("playModal")) { closePlayer(); return; }
   if (!$("confirmModal").classList.contains("hidden")) {
     return;   // the confirm dialog handles its own Escape
   }
@@ -6710,7 +6882,7 @@ document.addEventListener("keydown", (e) => {
     // the what's-new card records that it was seen when it leaves; the
     // generic close would hide it without that and it would be back on the
     // next load, so it keeps its own branch below
-    .filter((m) => m !== $("confirmModal") && m !== $("whatsNewModal"));
+    .filter((m) => !m.classList.contains("closing") && m !== $("confirmModal") && m !== $("whatsNewModal"));
   if (openCards.length) {
     closeModal(openCards[openCards.length - 1]);
     return;
@@ -7467,10 +7639,16 @@ function closePlayer() {
   PLAY_NODE = null;            // v0.40.4: nothing left to mark
   PLAY_JOB = null;             // v0.46.9: and nothing left to cut
   clearTimeout(modal._clearTimer);
-  modal._clearTimer = setTimeout(() => {
+  const clearDelay = motionMs(180);
+  if (clearDelay === 0) {
     modal._clearTimer = 0;
     $("playBody").replaceChildren();
-  }, motionMs(180));
+  } else {
+    modal._clearTimer = setTimeout(() => {
+      modal._clearTimer = 0;
+      $("playBody").replaceChildren();
+    }, clearDelay);
+  }
 }
 
 /** v0.40.4: Mark in / Mark out — the player's own clock writes the clip
@@ -7545,7 +7723,7 @@ function initPlayer() {
     if (e.target === $("playModal")) closePlayer();
   };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("playModal").classList.contains("hidden")) {
+    if (e.key === "Escape" && isTopModal($("playModal")) && !$("playModal").classList.contains("closing")) {
       closePlayer();
     }
   });
@@ -7613,7 +7791,7 @@ function initFolderSheet() {
   $("folderClose").onclick = () => closeModal(modal);
   modal.onclick = (e) => { if (e.target === modal) closeModal(modal); };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+    if (e.key === "Escape" && isTopModal(modal) && !modal.classList.contains("closing")) {
       closeModal(modal);
     }
   });
