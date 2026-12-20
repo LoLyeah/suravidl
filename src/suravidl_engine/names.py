@@ -22,6 +22,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from urllib.parse import urlparse
 
 # A title's share of the file name, in UTF-8 bytes. Carbon's budget: ~100 for
 # the title and ~24 for the id, leaving headroom under the 255-byte component
@@ -130,10 +131,30 @@ def looks_opaque(title: str, video_id: str = "") -> bool:
     return entropy(text) > 4.0
 
 
+def _site_host(info: dict) -> str:
+    """The website's own name when there is nobody to credit.
+
+    A direct media URL has no uploader, and yt-dlp's extractor_key is the
+    internal word "Generic" — putting that in a file name made every opaque
+    direct link read "Generic". The host is the honest "who" left.
+    """
+    for key in ("webpage_url", "original_url", "url"):
+        raw = str(info.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            host = (urlparse(raw).hostname or "").strip().lower()
+        except ValueError:
+            host = ""
+        if host:
+            return host[4:] if host.startswith("www.") else host
+    return ""
+
+
 def fallback_title(info: dict, limit: int) -> str:
     """Who and when: readable in a list, sortable, and honest about its origin."""
     who = (info.get("uploader") or info.get("channel")
-           or info.get("uploader_id") or info.get("extractor_key") or "")
+           or info.get("uploader_id") or _site_host(info) or "")
     date = str(info.get("upload_date") or "")
     if len(date) == 8 and date.isdigit():
         date = f"{date[:4]}-{date[4:6]}-{date[6:]}"

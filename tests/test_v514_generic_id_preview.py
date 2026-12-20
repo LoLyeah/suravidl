@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from suravidl_engine import api, download_opts, extract, job_runner
+from suravidl_engine import api, download_opts, extract, job_runner, names
 from suravidl_engine.jobs import JobManager
 from suravidl_engine.ytdlp_adapter import ShortIdPP
 
@@ -133,6 +133,20 @@ def test_short_id_pp_generic_vs_site_and_source_url():
     sludge = {"id": sludge_id, "extractor_key": "Generic", "webpage_url": url}
     _, out_sludge = pp.run(sludge)
     assert out_sludge["id"] == download_opts.short_id(sludge_id)
+
+
+def test_an_opaque_direct_link_names_the_site_not_the_extractor():
+    token = "AQNenhI7M4vPbmsy9QwErTyUiOp"
+    info = {"title": token, "id": token, "extractor_key": "Generic",
+            "webpage_url": f"https://www.cdn.example.com/files/{token}.mp4"}
+    assert names.looks_opaque(token, token) is True
+    assert names.fallback_title(info, 100) == "cdn.example.com"
+    names.title_filter(100)(info)
+    assert info["title"] == "cdn.example.com"
+    assert "Generic" not in info["title"]
+    # nothing but the extractor's internal name -> the neutral fallback
+    assert names.fallback_title(
+        {"title": token, "extractor_key": "Generic"}, 100) == "video"
 
 
 def test_build_execute_opts_sets_source_url(tmp_path):
