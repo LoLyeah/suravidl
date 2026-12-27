@@ -2077,7 +2077,7 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
   globalThis.browser = undefined;
   globalThis.chrome = {
     runtime: {
-      getManifest: () => ({ version: "0.5.35" }),
+      getManifest: () => ({ version: "0.5.36" }),
       openOptionsPage: () => {},
       sendMessage: async (msg) => {
         if (msg.type === "engineState") {
