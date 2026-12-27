@@ -15,6 +15,20 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.51.0",
+        "title": "The sheen",
+        "items": [
+            "Direct links from the phone's sniffer or share sheet now carry a real 12-character id tag instead of repeating the filename; two different clips with the same name no longer collide, and readable names keep their title.",
+            "Settings → Media shows a live filename preview under the template field: it follows File name length, Subfolders and container, and warns about unknown tokens or invalid templates before you Save.",
+            "The queue is calmer: clean file names, a Stopped filter, saved progress on paused rows, one row of recovery actions, Open Authentication links, Pause all / Resume all, and live total speed.",
+            "Settings splits instant look and language from saved downloads, quiets Save until something changes (with Discard), merges duplicate skipping into one choice, adds Reset to defaults and search across sections.",
+            "Batch gets its own Preset picker and stops inheriting Link-only clip or title choices; probe shows a thumbnail, uploader and only real qualities; the URL field gains Paste, Clear and drag-and-drop.",
+            "Keyboard shortcuts: / focuses the link or search box, Alt+1–4 switch tabs, Ctrl/Cmd+S saves, ? opens the shortcut list; the link box remembers your last five probed links for the session.",
+            "Popups keep their full frost from the first frame, update checks run on every launch, and the extension now marks failed jobs as Failed and opens the app from its ready pill.",
+            "Android gets a themed splash, Back closes dialogs first, a light-theme sniffer that follows app language, and notification Pause/Quit; desktop tray Quit now warns when downloads are running.",
+        ],
+    },
+    {
         "version": "0.50.4",
         "title": "The frost",
         "items": [
@@ -102,15 +116,6 @@ ENTRIES = [
         "items": [
             "On a phone the play sheet stops fighting itself: a long title clamps to two lines, and Mark in, Mark out, Cut this take and Close sit in a tidy two-by-two instead of one squeezed row.",
             "The picture is capped a little shorter on a phone so the controls above it stay on screen with it.",
-        ],
-    },
-    {
-        "version": "0.49.12",
-        "title": "The handle",
-        "items": [
-            "Settings → Media has a File name length choice now: Short, Standard, Long or No limit. The title is cut by characters people can see, never through the middle of a CJK character or an emoji.",
-            "A title that is only a long token — the wall of letters some sites hand back — is replaced with who posted it and the date, so the file is readable in Finder and sorts by time.",
-            "The video's own id still rides at the end of the name, so two downloads never overwrite each other.",
         ],
     },
 ]

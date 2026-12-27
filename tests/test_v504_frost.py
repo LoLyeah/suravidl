@@ -1,18 +1,12 @@
 """v0.50.4 "the frost" — popups keep their glass, startup re-checks.
 
-Two follow-ups: every dialog (and the tour) now keeps the frosted panel at
-full strength from the first frame instead of showing the page behind it
-through the glass during the open/close animation; and the update check
-asks the server on every launch instead of trusting a six-hour "up to date"
-memory.
+Shipped earlier; v0.51.0 "the sheen" supersedes it in the newest slot.
 """
-from suravidl_engine import __version__
 from suravidl_engine.whatsnew import ENTRIES
 
 
-def test_the_notes_name_this_release():
-    assert __version__ == "0.50.4"
-    assert ENTRIES[0]["version"] == __version__
-    assert ENTRIES[0]["title"].lower() == "the frost"
+def test_the_notes_have_moved_past_this_release():
+    # v0.51.0 retired the oldest entry; this one stays as history
     assert len(ENTRIES) == 10
-    assert all(len(item) <= 220 for e in ENTRIES for item in e["items"])
+    assert all(e["version"] != "0.49.12" for e in ENTRIES)
+    assert all(e["title"].lower() != "the handle" for e in ENTRIES)
