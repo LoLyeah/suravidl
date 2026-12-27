@@ -1875,7 +1875,7 @@ footer .linkbtn { color: var(--accent-ink); }
 /* ---------- mobile: the deck at the thumb ---------- */
 @media (max-width: 899px) {
   :root { --tabbar-h: 60px; }
-  main { padding: 12px 12px 200px; }
+  main { padding: 12px 12px 32px; }
   header { padding: 10px 14px 8px; }
   header .meta { display: none; }
   .tabs {
@@ -1951,7 +1951,7 @@ footer .linkbtn { color: var(--accent-ink); }
   #formats td:last-child { grid-column: 2; grid-row: 1; justify-self: end; }
   #formats td.fmt-c { grid-row: 2; overflow-wrap: anywhere; }
   #formats td.fmt-s { grid-column: 1 / -1; grid-row: 3; color: var(--muted); }
-  footer.meta { padding: 10px 14px 150px; }
+  footer.meta { padding: 10px 14px 28px; }
   h2 { font-size: 14.5px; }
   .modal { max-height: 92vh; }
   /* six sub-tabs never fit one phone row — they wrap rather than run a
@@ -2070,7 +2070,8 @@ footer .linkbtn { color: var(--accent-ink); }
    the flow at the end of the panel instead of hovering. */
 @media (max-height: 480px) {
   #panel-settings .modal-foot,
-  #panel-ytdlp .foot-row {
+  #panel-ytdlp .foot-row,
+  .transport {
     position: static;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

@@ -100,9 +100,9 @@ def test_a_first_launch_gets_the_current_release_and_later_ones_whats_new():
                 "\nasync function openWhatsNew")
     assert 'await api("/whats-new")' in maybe
     assert 'const seen = updStore.get(WN.seen, "");' in maybe
-    assert "const pick = seen ? whatsNewFor(seen, data.entries)" in maybe
-    assert ": (data.entries || []).slice(0, 1);" in maybe, \
-        "a device that never saw a card gets the current release's notes"
+    # UX-02: fresh install seeds silently and never blocks launch with changelog
+    assert "if (!seen) { updStore.set(WN.seen, data.version); return; }" in maybe
+    assert "const pick = whatsNewFor(seen, data.entries);" in maybe
     assert "if (!pick.length) { updStore.set(WN.seen, data.version); return; }" in maybe
     assert "showWhatsNew(pick, data.version);" in maybe
 

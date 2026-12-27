@@ -13,8 +13,8 @@ const I18N = {
     "Ekstensi menyerahkan stream ke aplikasi suravidl yang berjalan di komputer ini. Tempel alamat dan token yang ditampilkan aplikasi — tidak ada yang keluar dari mesinmu.",
   "Usually http://127.0.0.1:8787 — leave it unless you changed the port.":
     "Biasanya http://127.0.0.1:8787 — biarkan kecuali kamu mengganti port.",
-  "In the app: Settings → Authentication → Show token.":
-    "Di aplikasi: Pengaturan → Autentikasi → Tampilkan token.",
+  "In the app: Settings → Authentication → API token → Copy.":
+    "Di aplikasi: Pengaturan → Autentikasi → API token → Salin.",
   "Show": "Tampilkan",
   "Hide": "Sembunyikan",
   "checking…": "memeriksa…",
@@ -32,8 +32,8 @@ const I18N = {
   "suravidl needs its API token": "suravidl membutuhkan token API",
   "The app refuses every download without it, so nothing on this page can be sent yet.":
     "Aplikasi menolak setiap unduhan tanpa token ini, jadi belum ada yang bisa dikirim dari halaman ini.",
-  "In the app: Settings → Authentication → Show token. Paste it into the extension's options.":
-    "Di aplikasi: Pengaturan → Autentikasi → Tampilkan token. Tempel di opsi ekstensi.",
+  "In the app: Settings → Authentication → API token → Copy. Paste it into the extension's options.":
+    "Di aplikasi: Pengaturan → Autentikasi → API token → Salin. Tempel di opsi ekstensi.",
   "Open the token settings": "Buka pengaturan token",
   "This extension is older than the app": "Ekstensi ini lebih lama dari aplikasinya",
   "This extension is newer than the app (v{v}). Update the app from its own window.":
@@ -42,6 +42,15 @@ const I18N = {
     "Salinan ini v{v}; aplikasi butuh v{min} atau lebih baru.",
   "Update it where you installed it — the browser's extensions page, or the store — then reopen the popup.":
     "Perbarui di tempat kamu memasangnya — halaman ekstensi browser, atau toko — lalu buka ulang popup.",
+  "The suravidl app needs an update": "Aplikasi suravidl perlu diperbarui",
+  "Update suravidl from its own window — then reopen this popup.":
+    "Perbarui suravidl dari jendelanya sendiri — lalu buka ulang popup ini.",
+  "Testing connection…": "Menguji koneksi…",
+  "Connected to suravidl v{v}": "Terhubung ke suravidl v{v}",
+  "Connected to suravidl": "Terhubung ke suravidl",
+  "Token rejected (401)": "Token ditolak (401)",
+  "Saved — suravidl isn't running right now": "Tersimpan — suravidl sedang tidak berjalan",
+  "Saved — unexpected response ({status})": "Tersimpan — respons tidak terduga ({status})",
   "API token (required)": "Token API (wajib)",
   "No token saved: every download will be refused with 401 until you paste one here.":
     "Belum ada token: setiap unduhan akan ditolak dengan 401 sampai kamu menempelkannya di sini.",

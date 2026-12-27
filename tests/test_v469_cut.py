@@ -123,7 +123,8 @@ def test_the_marks_no_longer_shadow_the_helper():
     assert "const at = node.currentTime" in seg
     assert "Math.floor(at)" in seg and "Math.ceil(at)" in seg, (
         "in truncates, out ceils — a mark never takes a frame")
-    assert "renderOvCount()" in seg and "renderMarkSay()" in seg
+    # UX-09: marks live in PLAY_MARK, decoupled from #ovClip* / renderOvCount
+    assert "renderMarkSay()" in seg and "renderOvCount()" not in seg
     assert 't("clip starts at {v}", { v: v })' in seg
 
 

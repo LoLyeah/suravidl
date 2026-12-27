@@ -1003,7 +1003,7 @@ ok(batched && batched.ok && batched.queued === 2,
                  "optsLink", "ver", "allbtn", "recent", "recentList",
                  "pagedoor", "pagedl", "pagelinks", "pagelinksChecking", "pagelinksList",
                  "emptyHead", "emptySub", "token", "tokenOpts",
-                 "oldext", "oldextSay"];
+                 "oldext", "oldextHead", "oldextSay", "oldextHint"];
     const mkNodes = () => {
       const nodes = {};
       for (const id of ids) nodes[id] = el();
@@ -1581,6 +1581,9 @@ ok(batched && batched.ok && batched.queued === 2,
        "handshake: an out-of-date extension is told, before any door");
     ok(/9\.9\.9/.test(nodes.oldextSay.textContent),
        "handshake: …and the plate names the version the app needs");
+    ok(/older than the app/.test(nodes.oldextHead.textContent) &&
+       /extensions page/.test(nodes.oldextHint.textContent),
+       "handshake: …and headline/hint name the extension as the side to update");
     ff.minExtension = "0.5.24";
 
     // — unreleased: the other direction. A newer extension with an older app
@@ -1597,6 +1600,9 @@ ok(batched && batched.ok && batched.queued === 2,
        "handshake: an app older than this extension is named, not stumbled into");
     ok(/newer than the app/.test(nodes.oldextSay.textContent),
        "handshake: …and the plate says which side to update");
+    ok(/app needs an update/.test(nodes.oldextHead.textContent) &&
+       /Update suravidl from its own window/.test(nodes.oldextHint.textContent),
+       "handshake: …and headline/hint no longer contradict the body");
     ff.api = 2;
 
     // — the popup mirrors the engine's jobs, notes and all (v0.5.12) —
@@ -1938,6 +1944,67 @@ ok(pickBlock && !/border-radius:\s*50%/.test(pickBlock),
    "the pick rows' boxes are not drawn as radio circles");
 ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]{0,220}?rotate\(-45deg\)/.test(cssSrc),
    "…they are squares with a tick");
+
+// — UX-21: pairing copy, flat Save button, and Options /version connection test —
+{
+  const popupHtml = readFileSync(join(here, "popup.html"), "utf8");
+  const optsHtml = readFileSync(join(here, "options.html"), "utf8");
+  const optsCss = readFileSync(join(here, "options.css"), "utf8");
+  const optsJs = readFileSync(join(here, "options.js"), "utf8");
+  ok(!/Show token/.test(popupHtml) && !/Show token/.test(optsHtml) && !/Show token/.test(i18nSrc),
+     "UX-21: extension copy no longer references nonexistent 'Show token'");
+  ok(popupHtml.includes("API token → Copy") && optsHtml.includes("API token → Copy"),
+     "UX-21: pairing copy points to API token → Copy");
+  ok(optsCss.includes("background: var(--accent);") && !/linear-gradient\(/.test(optsCss),
+     "UX-21: options Save button is flat var(--accent)");
+
+  const optNodes = {
+    ver: { textContent: "" },
+    engineUrl: { value: "http://127.0.0.1:8787" },
+    engineToken: { value: "good-tok", type: "password", addEventListener() {} },
+    tokenWarn: { hidden: true },
+    reveal: { onclick: null, textContent: "Show" },
+    engineForm: { onsubmit: null },
+    save: { onclick: null },
+    msg: { textContent: "", className: "msg" },
+  };
+  const savedDoc = globalThis.document;
+  const savedFetch = globalThis.fetch;
+  globalThis.document = { getElementById: (id) => optNodes[id] || null };
+  let mode = "ok";
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url.endsWith("/version")) {
+      if (mode === "ok") {
+        ok(opts.headers && opts.headers.Authorization === "Bearer good-tok",
+           "UX-21: options test sends Bearer token to /version");
+        return { ok: true, status: 200, json: async () => ({ engine: "0.50.4" }) };
+      }
+      if (mode === "401") return { ok: false, status: 401, json: async () => ({}) };
+      throw new Error("ECONNREFUSED");
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  try {
+    new Function(i18nSrc + "\n" + optsJs)();
+    await settle();
+    optNodes.engineToken.value = "good-tok";
+    mode = "ok";
+    await optNodes.save.onclick();
+    ok(optNodes.msg.textContent === "Connected to suravidl v0.50.4" && optNodes.msg.className === "msg",
+       "UX-21: options Save reports connected version");
+    mode = "401";
+    await optNodes.save.onclick();
+    ok(/401/.test(optNodes.msg.textContent) && optNodes.msg.className.includes("bad"),
+       "UX-21: options Save reports rejected token (401)");
+    mode = "down";
+    await optNodes.save.onclick();
+    ok(/isn't running/.test(optNodes.msg.textContent) && optNodes.msg.className.includes("warn"),
+       "UX-21: options Save reports saved-but-not-running when offline");
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.fetch = savedFetch;
+  }
+}
 
 if (failures.length) {
   console.error("extension runtime: FAILED");

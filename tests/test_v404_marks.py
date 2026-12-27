@@ -26,7 +26,9 @@ def test_the_player_gains_mark_buttons():
 
 def test_the_marks_write_the_clip_fields_from_the_players_clock():
     seg = _seg(APP, "function markClip(")
-    assert '"ovClipStart"' in seg and '"ovClipEnd"' in seg
+    # UX-09: player marks stay local to PLAY_MARK and never leak to #ovClip*
+    assert "PLAY_MARK.in = v" in seg and "PLAY_MARK.out = v" in seg
+    assert "ovClipStart" not in seg and "ovClipEnd" not in seg
     # v0.46.9: the local is `at` (it used to shadow the i18n `t`), and
     # the seconds truncate for the in / ceil for the out
     assert "clock(which === \"in\" ? Math.floor(at) : Math.ceil(at))" in seg, \

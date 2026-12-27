@@ -40,15 +40,63 @@ if (form) {
   };
 }
 
+let msgTimer = 0;
+function showMsg(text, kind = "ok", ms = 5000) {
+  const el = $("msg");
+  if (!el) return;
+  el.textContent = text;
+  el.className = "msg" + (kind === "ok" ? "" : " " + kind);
+  clearTimeout(msgTimer);
+  if (ms > 0) msgTimer = setTimeout(() => { el.textContent = ""; }, ms);
+}
+
+async function testConnection(url, token) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : 0;
+  try {
+    const res = await fetch(url + "/version", {
+      method: "GET",
+      headers: { Authorization: "Bearer " + token },
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (res.status === 401) {
+      return { ok: false, kind: "bad", text: t("Token rejected (401)") };
+    }
+    if (!res.ok) {
+      return { ok: false, kind: "warn", text: t("Saved — unexpected response ({status})", { status: res.status }) };
+    }
+    let ver = "";
+    try {
+      const data = await res.json();
+      ver = (data && (data.engine || data.version)) || "";
+    } catch (_) {
+      ver = "";
+    }
+    return {
+      ok: true,
+      kind: "ok",
+      text: ver ? t("Connected to suravidl v{v}", { v: ver }) : t("Connected to suravidl"),
+    };
+  } catch (_) {
+    return { ok: false, kind: "warn", text: t("Saved — suravidl isn't running right now") };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 $("save").onclick = async () => {
+  const url = $("engineUrl").value.trim().replace(/\/$/, "");
   const token = $("engineToken").value.trim();
   await chrome.storage.local.set({
-    engineUrl: $("engineUrl").value.trim().replace(/\/$/, ""),
+    engineUrl: url,
     engineToken: token,
   });
   tokenWarning();
-  $("msg").textContent = token
-    ? t("saved")
-    : t("saved — but no token: downloads will be refused");
-  setTimeout(() => ($("msg").textContent = ""), 2500);
+  if (!token) {
+    showMsg(t("saved — but no token: downloads will be refused"), "warn", 5000);
+    return;
+  }
+  showMsg(t("Testing connection…"), "warn", 0);
+  const res = await testConnection(url, token);
+  showMsg(res.text, res.kind, 6000);
 };

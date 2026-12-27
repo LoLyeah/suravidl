@@ -1250,11 +1250,15 @@ $("rescan").onclick = () => location.reload();
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
     hidePageLinks();
+    const head = $("oldextHead");
+    if (head) head.textContent = t("The suravidl app needs an update");
     const say = $("oldextSay");
     if (say) {
       say.textContent = t("This extension is newer than the app (v{v}). Update the app from its own window.",
                           { v: state.version || "?" });
     }
+    const hint = $("oldextHint");
+    if (hint) hint.textContent = t("Update suravidl from its own window — then reopen this popup.");
     return;
   }
   const mine = (api.runtime.getManifest && api.runtime.getManifest().version) || "";
@@ -1266,10 +1270,16 @@ $("rescan").onclick = () => location.reload();
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
     hidePageLinks();
+    const head = $("oldextHead");
+    if (head) head.textContent = t("This extension is older than the app");
     const say = $("oldextSay");
     if (say) {
       say.textContent = t("This copy is v{v}; the app needs v{min} or newer.",
                           { v: mine || "?", min: state.minExtension });
+    }
+    const hint = $("oldextHint");
+    if (hint) {
+      hint.textContent = t("Update it where you installed it — the browser's extensions page, or the store — then reopen the popup.");
     }
     return;
   }

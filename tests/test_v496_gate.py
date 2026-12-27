@@ -35,7 +35,8 @@ def test_both_start_controls_die_together():
     fn = APP[APP.index("function syncStartState()"):]
     fn = fn[:fn.index("\n}")]
     assert '$("bestBtn").disabled = dead;' in fn
-    assert '$("quickBtn").disabled = dead;' in fn
+    # UX-01: quickBtn stays live for unread URLs (auto-probes) but dies on empty/refused
+    assert '$("quickBtn").disabled = empty || refused;' in fn
     assert 'for (const id of ["quickBtn", "bestBtn"])' in fn
 
 

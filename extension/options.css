@@ -104,7 +104,7 @@ input[type="text"]:focus, input[type="password"]:focus {
   color: var(--accent-fg);
   font: 700 13px/1 "Archivo", system-ui, sans-serif;
   letter-spacing: .02em;
-  background: linear-gradient(180deg, var(--accent2), var(--accent));
+  background: var(--accent);
   border: 1px solid var(--accent-line);
   border-radius: 10px;
   cursor: pointer;
@@ -114,6 +114,8 @@ input[type="text"]:focus, input[type="password"]:focus {
 @media (hover: hover) { .save:hover { filter: brightness(1.06); } }
 
 .msg { color: var(--ok); font-size: 13px; min-height: 18px; }
+.msg.bad { color: var(--err, #ff8a80); }
+.msg.warn { color: var(--accent2); }
 
 footer {
   margin-top: 40px;

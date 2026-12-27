@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -69,6 +68,15 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var empty: TextView
     private lateinit var handoffNote: TextView
+    private lateinit var signinHint: TextView
+    private lateinit var findingsBar: LinearLayout
+    private lateinit var findingsSummary: TextView
+    private lateinit var findingsToggle: Button
+    private lateinit var findingsScroll: ScrollView
+    private lateinit var topBar: LinearLayout
+    private lateinit var chipRow: LinearLayout
+    private var findingsExpanded = false
+    private var hadFinds = false
     /** The truce switch's state, mirrored from prefs (v0.39.8). */
     private var adBlock = true
     private lateinit var adsChip: android.widget.Button
@@ -90,7 +98,15 @@ class BrowserActivity : AppCompatActivity() {
      *  those WebViews keep the pre-audit model (THREAT-MODEL.md says so). */
     private val sniffEnforced =
         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-    private var bg = MainActivity.BG_DARK
+    private var bg = BG_DARK_TOKEN
+    private var fgColor = FG_DARK
+    private var mutedColor = MUTED_DARK
+    private var inputBg = INPUT_DARK
+    private var cardBg = CARD_DARK
+    private var chipBg = CHIP_BG_DARK
+    private var accentWash = ACCENT_WASH_DARK
+    private var accentInk = ACCENT_INK_DARK
+    private var isLightTheme = false
 
     /**
      * The page the captures belong to.
@@ -247,6 +263,8 @@ class BrowserActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(8), dp(8), dp(2))
         }
+        topBar = bar
+        bar.addView(chip("✕") { finish() }.apply { contentDescription = "Close" })
         bar.addView(chip("‹") { if (webView.canGoBack()) webView.goBack() })
         bar.addView(chip("›") { if (webView.canGoForward()) webView.goForward() })
         bar.addView(chip("⟳") { webView.reload(); SniffLog.clear() })
@@ -255,10 +273,10 @@ class BrowserActivity : AppCompatActivity() {
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             hint = "paste a page's address"
-            setTextColor(Color.WHITE)
-            setHintTextColor(GREY)
+            setTextColor(fgColor)
+            setHintTextColor(mutedColor)
             textSize = 14f
-            setBackgroundColor(0x14FFFFFF)
+            background = rounded(inputBg, 8f)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) {
@@ -276,7 +294,7 @@ class BrowserActivity : AppCompatActivity() {
         // narrow phones, so its words stacked letter by letter into a tall
         // ladder and the chips floated in its middle (the 2026-10-04 shot).
         status = TextView(this).apply {
-            setTextColor(GREY)
+            setTextColor(mutedColor)
             textSize = 12.5f
             setPadding(dp(12), dp(2), dp(12), 0)
         }
@@ -293,6 +311,7 @@ class BrowserActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), dp(4))
         }
+        chipRow = row
         adsChip = chip(if (adBlock) "ads blocked" else "ads allowed") { toggleAdBlock() }
         row.addView(adsChip)
         desktopChip = chip(if (desktopUA) "desktop site" else "mobile site") { toggleDesktopSite() }
@@ -314,7 +333,7 @@ class BrowserActivity : AppCompatActivity() {
         handoffNote = TextView(this).apply {
             tag = "app-handoff-note"
             textSize = 12.5f
-            setTextColor(GREY)
+            setTextColor(mutedColor)
             setPadding(dp(12), 0, dp(12), dp(6))
             visibility = View.GONE
             // Two kinds of note land here: an app-link refusal (tap hides it)
@@ -330,18 +349,25 @@ class BrowserActivity : AppCompatActivity() {
         root.addView(handoffNote)
 
         // The phone's route to a signed-in video (v0.28.0): whatever session
-        // this browser holds is exactly what a handoff sends. Said here, under
-        // the toolbar — a login-walled page finds nothing at all, so the empty
-        // state repeats it below.
-        root.addView(TextView(this).apply {
+        // this browser holds is exactly what a handoff sends. Dismissal persists
+        // across launches in SharedPreferences.
+        val hintDismissed = getSharedPreferences("browser", MODE_PRIVATE)
+            .getBoolean(PREF_SIGNIN_HINT_DISMISSED, false)
+        signinHint = TextView(this).apply {
             tag = "signin-hint"
             text = "Need an account for the video? You can sign in here — " +
                 "this browser's session goes with the download.  (tap to hide)"
             textSize = 12.5f
-            setTextColor(GREY)
+            setTextColor(mutedColor)
             setPadding(dp(12), 0, dp(12), dp(6))
-            setOnClickListener { visibility = View.GONE }
-        })
+            visibility = if (hintDismissed) View.GONE else View.VISIBLE
+            setOnClickListener {
+                visibility = View.GONE
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putBoolean(PREF_SIGNIN_HINT_DISMISSED, true).apply()
+            }
+        }
+        root.addView(signinHint)
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true          // the page is JS; so is the sniffer
@@ -420,7 +446,39 @@ class BrowserActivity : AppCompatActivity() {
         }
         root.addView(webView, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        val scroll = ScrollView(this)
+        findingsBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(4), dp(8), dp(4))
+            setBackgroundColor(cardBg)
+            setOnClickListener {
+                findingsExpanded = !findingsExpanded
+                syncFindingsPane(SniffLog.snapshot().size)
+            }
+        }
+        findingsSummary = TextView(this).apply {
+            textSize = 13f
+            setTextColor(mutedColor)
+        }
+        findingsToggle = chip("Show") {
+            findingsExpanded = !findingsExpanded
+            syncFindingsPane(SniffLog.snapshot().size)
+        }
+        findingsBar.addView(findingsSummary, LinearLayout.LayoutParams(0, WRAP, 1f))
+        findingsBar.addView(findingsToggle)
+        root.addView(findingsBar, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        findingsScroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = (resources.displayMetrics.heightPixels * 0.40f).toInt()
+                    .coerceAtLeast(dp(120))
+                val capped = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
+            visibility = View.GONE
+        }
         listBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(12))
@@ -433,13 +491,14 @@ class BrowserActivity : AppCompatActivity() {
                 "watching) is marked as such.\n\nIf the video needs a login, " +
                 "sign in to the site in this browser first — then press play " +
                 "and Scan again."
-            setTextColor(GREY)
+            setTextColor(mutedColor)
             textSize = 13f
             setLineSpacing(0f, 1.35f)
         }
         listBox.addView(empty)
-        scroll.addView(listBox)
-        root.addView(scroll, LinearLayout.LayoutParams(MATCH, dp(232)))
+        findingsScroll.addView(listBox)
+        root.addView(findingsScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+        syncFindingsPane(0)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
@@ -454,23 +513,91 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun applyTheme(color: Int) {
-        bg = color
-        root.setBackgroundColor(color)
-        webView.setBackgroundColor(color)
+        isLightTheme = color == MainActivity.BG_LIGHT || color == BG_LIGHT_TOKEN
+        bg = when {
+            isLightTheme -> BG_LIGHT_TOKEN
+            color == MainActivity.BG_AMOLED -> BG_AMOLED_TOKEN
+            else -> BG_DARK_TOKEN
+        }
+        fgColor = if (isLightTheme) FG_LIGHT else FG_DARK
+        mutedColor = if (isLightTheme) MUTED_LIGHT else MUTED_DARK
+        inputBg = if (isLightTheme) INPUT_LIGHT else INPUT_DARK
+        cardBg = if (isLightTheme) CARD_LIGHT else CARD_DARK
+        chipBg = if (isLightTheme) CHIP_BG_LIGHT else CHIP_BG_DARK
+        accentWash = if (isLightTheme) ACCENT_WASH_LIGHT else ACCENT_WASH_DARK
+        accentInk = if (isLightTheme) ACCENT_INK_LIGHT else ACCENT_INK_DARK
+
+        root.setBackgroundColor(bg)
+        webView.setBackgroundColor(bg)
+        urlField.setTextColor(fgColor)
+        urlField.setHintTextColor(mutedColor)
+        urlField.background = rounded(inputBg, 8f)
+        status.setTextColor(mutedColor)
+        handoffNote.setTextColor(mutedColor)
+        signinHint.setTextColor(mutedColor)
+        empty.setTextColor(mutedColor)
+        findingsBar.setBackgroundColor(cardBg)
+        findingsSummary.setTextColor(mutedColor)
+        styleChipsIn(topBar)
+        styleChipsIn(chipRow)
+        styleChip(findingsToggle)
+        render()
+    }
+
+    private fun styleChipsIn(group: ViewGroup) {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is Button) styleChip(child)
+        }
+    }
+
+    private fun styleChip(b: Button) {
+        b.setTextColor(fgColor)
+        b.background = rounded(chipBg, 8f)
+    }
+
+    private fun syncFindingsPane(count: Int) {
+        val isId = Locale.getDefault().language == "id"
+        if (count > 0 && !hadFinds) {
+            hadFinds = true
+            findingsExpanded = true
+        } else if (count == 0) {
+            hadFinds = false
+        }
+        findingsSummary.text = when {
+            count == 0 -> if (isId) "0 ditemukan · putar video, lalu Pindai"
+                else "0 found · press play, then Scan"
+            queued.isNotEmpty() -> if (isId) "$count ditemukan · ${queued.size} diantre"
+                else "$count found · ${queued.size} queued"
+            else -> if (isId) "$count ditemukan" else "$count found"
+        }
+        findingsScroll.visibility = if (findingsExpanded) View.VISIBLE else View.GONE
+        findingsToggle.text = if (findingsExpanded) {
+            if (isId) "Sembunyi" else "Hide"
+        } else {
+            if (isId) "Lihat" else "Show"
+        }
     }
 
     private fun loadStartPage() {
+        val bgHex = when {
+            isLightTheme -> "#e7e4de"
+            bg == BG_AMOLED_TOKEN -> "#000000"
+            else -> "#0f1216"
+        }
+        val fgHex = if (isLightTheme) "#181a1f" else "#e8eaed"
+        val mutedHex = if (isLightTheme) "#4b515c" else "#a8b1bd"
         val html = "<!doctype html><meta name=viewport content='width=device-width," +
-            "initial-scale=1'><body style='margin:0;background:#06080F;color:#cfd6ea;" +
+            "initial-scale=1'><body style='margin:0;background:$bgHex;color:$fgHex;" +
             "font-family:sans-serif;padding:22px'>" +
             "<h3 style='margin:0 0 10px'>Find a video on a page</h3>" +
-            "<p style='color:#8a93a8;font-size:14px;line-height:1.5'>Type the address of " +
+            "<p style='color:$mutedHex;font-size:14px;line-height:1.5'>Type the address of " +
             "the page that plays the video above and press Go. When the video is " +
             "playing, tap Scan.</p>" +
-            "<p style='color:#8a93a8;font-size:13px;line-height:1.5'>Need to sign in? " +
+            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>Need to sign in? " +
             "Do it on this page — the browser's session is what a download will " +
             "use.</p>" +
-            "<p style='color:#8a93a8;font-size:13px;line-height:1.5'>This is a plain " +
+            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>This is a plain " +
             "browser with a sniffer attached. Its cookies stay inside this WebView " +
             "and nothing is sent anywhere.</p></body>"
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
@@ -640,6 +767,7 @@ class BrowserActivity : AppCompatActivity() {
             queued.isNotEmpty() -> "${all.size} found · ${queued.size} queued"
             else -> "${all.size} found · press play, then Scan"
         }
+        syncFindingsPane(all.size)
     }
 
     /**
@@ -676,7 +804,7 @@ class BrowserActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
-            background = rounded(0x14FFFFFF, 14f)
+            background = rounded(cardBg, 14f)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) }
         }
         val head = LinearLayout(this).apply {
@@ -686,8 +814,8 @@ class BrowserActivity : AppCompatActivity() {
         head.addView(TextView(this).apply {
             text = VIA_LABEL[c.via] ?: c.via
             textSize = 10.5f
-            setTextColor(0xFFDFE4F4.toInt())
-            background = rounded(0x33818CF8, 99f)
+            setTextColor(accentInk)
+            background = rounded(accentWash, 99f)
             setPadding(dp(7), dp(3), dp(7), dp(3))
         })
         val verdict = verify(c)
@@ -695,8 +823,17 @@ class BrowserActivity : AppCompatActivity() {
             head.addView(TextView(this).apply {
                 text = "  $verdict"
                 textSize = 10.5f
-                setTextColor(if (isDrm(c.url)) 0xFFF2B8B8.toInt() else 0xFFBFE6C8.toInt())
-                background = rounded(if (isDrm(c.url)) 0x40C0504E else 0x2E66C98A, 99f)
+                val drm = isDrm(c.url)
+                setTextColor(when {
+                    drm && isLightTheme -> 0xFF8C2321.toInt()
+                    drm -> 0xFFF2B8B8.toInt()
+                    isLightTheme -> 0xFF1F6A3F.toInt()
+                    else -> 0xFFBFE6C8.toInt()
+                })
+                background = rounded(when {
+                    drm -> 0x33FF8078
+                    else -> 0x2E4ECF83
+                }, 99f)
                 setPadding(dp(7), dp(3), dp(7), dp(3))
             })
         }
@@ -705,14 +842,14 @@ class BrowserActivity : AppCompatActivity() {
             head.addView(TextView(this).apply {
                 text = "  in $where"
                 textSize = 11f
-                setTextColor(GREY)
+                setTextColor(mutedColor)
             })
         }
         box.addView(head)
         box.addView(TextView(this).apply {
             text = if (c.via == "mse") "MSE stream — fed by JavaScript" else c.url
             textSize = 12f
-            setTextColor(if (c.via == "mse") GREY else Color.WHITE)
+            setTextColor(if (c.via == "mse") mutedColor else fgColor)
             typeface = Typeface.MONOSPACE
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -937,11 +1074,15 @@ class BrowserActivity : AppCompatActivity() {
             if (tag != null) this.tag = tag
             isAllCaps = false
             textSize = 13f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            minWidth = dp(48)
+            minimumWidth = dp(48)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            styleChip(this)
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                marginEnd = dp(4)
+            }
             setOnClickListener { onClick() }
         }
 
@@ -949,7 +1090,7 @@ class BrowserActivity : AppCompatActivity() {
         TextView(this).apply {
             this.text = text
             textSize = 11.5f
-            setTextColor(GREY)
+            setTextColor(mutedColor)
         }
 
     /**
@@ -990,9 +1131,27 @@ class BrowserActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "url"
+        private const val PREF_SIGNIN_HINT_DISMISSED = "signin_hint_dismissed"
 
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private val BG_DARK_TOKEN = 0xFF0F1216.toInt()
+        private val BG_LIGHT_TOKEN = 0xFFE7E4DE.toInt()
+        private val BG_AMOLED_TOKEN = 0xFF000000.toInt()
+        private val FG_DARK = 0xFFE8EAED.toInt()
+        private val FG_LIGHT = 0xFF181A1F.toInt()
+        private val MUTED_DARK = 0xFFA8B1BD.toInt()
+        private val MUTED_LIGHT = 0xFF4B515C.toInt()
+        private val INPUT_DARK = 0x14FFFFFF
+        private val INPUT_LIGHT = 0x14000000
+        private val CARD_DARK = 0x14FFFFFF
+        private val CARD_LIGHT = 0x0F000000
+        private val CHIP_BG_DARK = 0x14FFFFFF
+        private val CHIP_BG_LIGHT = 0x12000000
+        private val ACCENT_WASH_DARK = 0x33E8A33E
+        private val ACCENT_WASH_LIGHT = 0x26C07A16
+        private val ACCENT_INK_DARK = 0xFFF0C98A.toInt()
+        private val ACCENT_INK_LIGHT = 0xFF6B4308.toInt()
         private val GREY = 0xFF8A93A8.toInt()
 
         /** Mechanism → what the user reads. */

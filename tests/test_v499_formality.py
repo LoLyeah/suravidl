@@ -39,11 +39,15 @@ def test_a_successful_probe_lifts_an_old_refusal():
 
 
 def test_both_start_doors_refuse_with_words():
-    for fn in ("async function quickStart()", "async function commitTake(btn)"):
-        block = APP[APP.index(fn):]
-        block = block[:block.index("\n}", block.index("return"))]
-        assert "PROBE_OK_URL !== url" in block, fn
-        assert "Probe first — the app has to read the link before it can download it" in block, fn
+    # UX-01: commitTake still refuses an unread link; quickStart auto-probes it first
+    ct = APP[APP.index("async function commitTake(btn)"):]
+    ct = ct[:ct.index("\n}", ct.index("return"))]
+    assert "PROBE_OK_URL !== url" in ct
+    assert "Probe first — the app has to read the link before it can download it" in ct
+    qs = APP[APP.index("async function quickStart()"):]
+    qs = qs[:qs.index("\n}\n", qs.index("return"))]
+    assert "PROBE_OK_URL !== url" in qs
+    assert "await doProbe()" in qs
 
 
 def test_a_browser_only_failure_offers_no_retry():

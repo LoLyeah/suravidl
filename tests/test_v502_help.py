@@ -158,11 +158,13 @@ def test_tour_show_switches_settings_subtab_in_js():
         pytest.skip("node not available")
 
     tour_show_src = _extract_js_block(APP, "function tourShow(")
+    tour_steps_src = _extract_js_block(APP, "function tourSteps(")
     tour_block = re.search(r"const TOUR = \[.*?\n\];", APP, re.S).group(0)
     script = (
         "const calls = [];\n"
-        "let TOUR_ON = true, TOUR_STEP = 0, TOUR_RAF = 0, TOUR_STEP_T = 0;\n"
+        "let TOUR_ON = true, TOUR_STEP = 0, TOUR_DIR = 1, TOUR_ACTIVE = [], TOUR_RAF = 0, TOUR_STEP_T = 0;\n"
         "const els = { tourTitle: {}, tourBody: {}, tourCount: {}, "
+        "tourBack: { disabled: false }, "
         "tourNext: { focus() {} }, "
         "tourRing: { classList: { add() {}, remove() {} }, style: {} } };\n"
         "const $ = (id) => els[id];\n"
@@ -175,6 +177,7 @@ def test_tour_show_switches_settings_subtab_in_js():
         "const cancelAnimationFrame = () => {};\n"
         "const document = { querySelector: () => ({ scrollIntoView() {} }) };\n"
         + tour_block + "\n"
+        + tour_steps_src + "\n"
         + tour_show_src + "\n"
         "for (let i = 0; i < TOUR.length; i++) {\n"
         "  if (TOUR[i].subtab) { TOUR_STEP = i; tourShow(false); }\n"

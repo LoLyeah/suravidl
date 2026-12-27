@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -89,6 +90,31 @@ class MainActivity : AppCompatActivity() {
         }
         webView.setBackgroundColor(BG_DARK)
         webView.addJavascriptInterface(HostBridge(), "AndroidHost")
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!::webView.isInitialized || !pageLoaded) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){return (window.suravidlBack && window.suravidlBack()) || '';})()"
+                ) { result ->
+                    val handled = result != null &&
+                        result.trim().removeSurrounding("\"") == "handled"
+                    if (!handled) {
+                        if (webView.canGoBack()) {
+                            webView.goBack()
+                        } else {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                            isEnabled = true
+                        }
+                    }
+                }
+            }
+        })
         pendingSharedUrl = sharedUrlFrom(intent)
             ?: savedInstanceState?.getString(STATE_SHARED_URL)
 
@@ -296,11 +322,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     /** A link shared while the engine is still starting lives only in a field,

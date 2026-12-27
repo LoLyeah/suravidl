@@ -1027,7 +1027,63 @@ const STRINGS = { en: {}, id: {
     "Di desktop, Unduh mengambil build terverifikasi (~25 MB) saat belum ada; Cek sekarang, Perbarui, dan Hapus mengelola salinan aplikasi tanpa menyentuh ffmpeg sistem.",
   "Network controls, explained": "Penjelasan kontrol jaringan",
   "Parallel fragments, Retries, Speed limit and Proxy live here — press ? for the full manual on what each dial changes.":
-    "Fragmen paralel, Percobaan ulang, Batas kecepatan, dan Proksi ada di sini — tekan ? untuk panduan lengkap fungsi masing-masing."
+    "Fragmen paralel, Percobaan ulang, Batas kecepatan, dan Proksi ada di sini — tekan ? untuk panduan lengkap fungsi masing-masing.",
+  "suravidl": "suravidl",
+  "🐴 suravidl": "🐴 suravidl",
+  "yt-dlp": "yt-dlp",
+  "M4A": "M4A",
+  "MP3": "MP3",
+  "MP3 320k": "MP3 320k",
+  "MP3 128k": "MP3 128k",
+  "FLAC lossless": "FLAC lossless",
+  "Opus (native)": "Opus (asli)",
+  "LIVE": "LIVE",
+  "live stream — it records until you stop it": "siaran langsung — direkam sampai kamu menghentikannya",
+  " record from the beginning ": " rekam dari awal ",
+  "format": "format",
+  "Studio": "Studio",
+  "Preset ": "Preset ",
+  "SponsorBlock": "SponsorBlock",
+  "Title and artist — this download only": "Judul dan artis — hanya unduhan ini",
+  "renames the file and writes the tags — leave blank to keep what the site says": "mengubah nama berkas dan menulis tag — kosongkan untuk mengikuti info situs",
+  " Split into one file per chapter ": " Pisah jadi satu berkas per bab ",
+  "MKV — remux": "MKV — remux",
+  "Retry failed": "Coba ulang yang gagal",
+  "Delete filed files": "Hapus berkas selesai",
+  "Clear history": "Bersihkan riwayat",
+  "AMOLED": "AMOLED",
+  "Amber": "Amber",
+  "English": "English",
+  "Indonesia": "Indonesia",
+  " A link shared to the app downloads at once (Android) ": " Tautan yang dibagikan ke aplikasi langsung diunduh (Android) ",
+  "ffmpeg": "ffmpeg",
+  "%(uploader)s - %(title)s.%(ext)s": "%(uploader)s - %(title)s.%(ext)s",
+  "channel/%(title).100B [%(id)s].%(ext)s": "channel/%(title).100B [%(id)s].%(ext)s",
+  "Android": "Android",
+  "Geo": "Geo",
+  "extractor:key=value": "extractor:key=value",
+  "--exec": "--exec",
+  "All yt-dlp options": "Semua opsi yt-dlp",
+  "FAQ": "FAQ",
+  "tutorial": "tutorial",
+  "title": "judul",
+  "artist": "artis",
+  "Title": "Judul",
+  "Artist": "Artis",
+  "Reddit share links (“/s/” shortcuts) only open in a browser — open it once, copy the full address (it becomes /r/…/comments/…), and paste that":
+    "Tautan bagikan Reddit (pintasan “/s/”) hanya terbuka di browser — buka sekali, salin alamat lengkapnya (menjadi /r/…/comments/…), lalu tempel itu",
+  "the phone's ffmpeg can't convert subtitles for this container — set Subtitles to “sidecar” in Settings or use the MKV container, then retry":
+    "ffmpeg di ponsel tidak bisa mengonversi subtitle untuk wadah ini — atur Subtitle ke “sidecar” di Pengaturan atau gunakan wadah MKV, lalu coba lagi",
+  "your device is out of storage — free some space (Settings → Storage shows what is using it), then retry":
+    "penyimpanan perangkatmu penuh — kosongkan sebagian ruang (Pengaturan → Penyimpanan menampilkan pemakaiannya), lalu coba lagi",
+  "the thumbnail could not be embedded — this phone's ffmpeg cannot read its image format; the video itself is fine":
+    "thumbnail tidak bisa disematkan — ffmpeg di ponsel ini tidak bisa membaca format gambarnya; videonya sendiri aman",
+  "{n} stopped": "{n} berhenti",
+  "could not clear: {msg}": "tidak bisa membersihkan: {msg}",
+  "this job only — the setting stays as it is": "hanya tugas ini — pengaturan tetap seperti semula",
+  "Check the link and queue best quality right away": "Periksa tautan lalu langsung antre kualitas terbaik",
+  "Checking link…": "Memeriksa tautan…",
+  "Release notes are in English": "Catatan rilis dalam bahasa Inggris"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1231,6 +1287,7 @@ let AUDIO_LANG = "";
 // v0.40.4 — the marks: the media element the player modal holds, if any
 let PLAY_NODE = null;
 let PLAY_JOB = null;         // v0.46.9: the take the player is showing
+let PLAY_MARK = { in: "", out: "" };   // player-local marks (never touch #ovClip*)
 let QUALITY_EST = {};   // v0.40.5: per-probe sizes, keyed by quality chip
 let LAST_PROBE = null;  // {url, info} — the on-deck readout, for relabelling
 let LAST_FAIL = null;   // {msg, detail} — the last probe failure, same reason
@@ -1344,7 +1401,25 @@ window.addEventListener("scroll", () => {
  *  The buttons stop the click from bubbling, so tapping one runs it and
  *  dismisses the toast, while a plain toast still dismisses on any tap. */
 function toast(msg, kind = "ok", opts) {
+  const key = opts && opts.key ? String(opts.key) : "";
+  const lane = $("toasts");
+  if (key && lane && lane.querySelectorAll) {
+    const existing = [...lane.querySelectorAll(".toast")]
+      .find((n) => n.dataset && n.dataset.toastKey === key && !n.classList.contains("leaving"));
+    if (existing) {
+      existing.className = "toast " + kind;
+      const msgEl = existing.querySelector(".tmsg");
+      if (msgEl) msgEl.textContent = msg;
+      clearTimeout(existing._dismissTimer);
+      if (!(opts && opts.sticky)) {
+        existing._dismissTimer = setTimeout(() => dismiss(existing), 4200);
+      }
+      syncToastLane();
+      return existing;
+    }
+  }
   const box = el("div", "toast " + kind);
+  if (key && box.dataset) box.dataset.toastKey = key;
   box.append(el("span", "dot"));
   box.append(el("span", "tmsg", msg));
   const actions = opts && opts.actions;
@@ -1365,7 +1440,9 @@ function toast(msg, kind = "ok", opts) {
   }
   syncToastLane();
   $("toasts").append(box);
-  if (!(opts && opts.sticky)) setTimeout(() => dismiss(box), 4200);
+  if (!(opts && opts.sticky)) {
+    box._dismissTimer = setTimeout(() => dismiss(box), 4200);
+  }
   return box;
 }
 /** The motion clock. Under prefers-reduced-motion the CSS snaps in 1ms, so
@@ -1876,7 +1953,7 @@ async function setAppearance(patch, label) {
     CURRENT = { theme: s.theme, glass: s.glass, accent: s.accent };
     applyTheme(s.theme, s.glass, s.accent);
     markSwatches(CURRENT);
-    toast(label, "info");
+    toast(label, "info", { key: "appearance" });
   } catch (e) {
     toast(t("could not apply: {msg}", { msg: e.message }), "bad");
   }
@@ -1905,7 +1982,8 @@ async function setLanguage(lang) {
       }
     }
     toast(t("Language: {name}",
-            { name: s.language === "id" ? "Indonesia" : "English" }), "info");
+            { name: s.language === "id" ? "Indonesia" : "English" }), "info",
+          { key: "appearance" });
   } catch (e) {
     toast(t("could not apply: {msg}", { msg: e.message }), "bad");
     const sel = $("setLang");
@@ -1929,6 +2007,8 @@ function relabelUI() {
   renderOvPresets();
   renderPresetList();
   renderUpdateRow();
+  if (FF_STATE) renderFfmpeg(FF_STATE);
+  else refreshFfmpeg();
   loadVersions();
   if (OPTIONS) renderOptions($("optionsSearch").value);
   if (LAST_PROBE) renderProbe(LAST_PROBE.url, LAST_PROBE.info);
@@ -1992,6 +2072,8 @@ async function doProbe() {
   $("probeSay").textContent = "";
   if ($("probeLive")) $("probeLive").textContent = "";
   $("probeDetails").classList.add("hidden");
+  if ($("browserOffer")) $("browserOffer").classList.add("hidden");
+  if ($("extOffer")) $("extOffer").classList.add("hidden");
   setScopes("scan", { say: "reading the source…" });
   $("probeBtn").classList.add("busy");
   try {
@@ -2005,7 +2087,8 @@ async function doProbe() {
       // sighted users see the table; this is the audible half (v0.44.x audit)
       $("probeLive").textContent = t("probe ready — the formats are below");
     }
-    $("browserOffer").classList.add("hidden");   // it probed fine: no browser needed
+    if ($("browserOffer")) $("browserOffer").classList.add("hidden");   // it probed fine: no browser needed
+    if ($("extOffer")) $("extOffer").classList.add("hidden");
   } catch (e) {
     if (seq !== PROBE_SEQ) return;
     showProbeFailure(e.message, e.detail, url);
@@ -2416,6 +2499,8 @@ function renderChapterChips(info) {
 }
 
 function renderProbe(url, info) {
+  if ($("browserOffer")) $("browserOffer").classList.add("hidden");
+  if ($("extOffer")) $("extOffer").classList.add("hidden");
   LAST_PROBE = { url: url, info: info };
   PROBE_FAILED_URL = "";      // this link was read: no refusal stands
   PROBE_OK_URL = url;
@@ -2882,12 +2967,30 @@ async function quickStart() {
     $("url").focus();
     return false;
   }
-  if (PROBE_OK_URL !== url) {
-    toast(t("Probe first — the app has to read the link before it can download it"), "bad");
-    $("probeBtn").focus();
+  if (url === PROBE_FAILED_URL) {
+    toast(window.AndroidHost
+      ? t("this link cannot be read here — open it in the browser, press play, then Scan")
+      : t("this link cannot be read here — open it in the browser, then hand the stream over with the extension"), "bad");
     return false;
   }
   const btn = $("quickBtn");
+  if (PROBE_OK_URL !== url) {
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add("busy");
+      btn.textContent = t("Checking link…");
+    }
+    try {
+      await doProbe();
+    } finally {
+      if (btn) {
+        btn.classList.remove("busy");
+        btn.textContent = t("Download now");
+      }
+      syncStartState();
+    }
+    if (PROBE_OK_URL !== url) return false;
+  }
   const ok = await startJob(url, null, null, null, btn);
   if (ok) showTab("queue");
   return ok;
@@ -3611,6 +3714,7 @@ initDiagnostics();
    only the app's own copy. "Check now" asks upstream for its newest tag
    and says plainly whether this app can install it. */
 let FF_CHECK = null;   // last answer from "Check now" for this row
+let FF_STATE = null;   // cached /tools/ffmpeg response for instant relabel
 
 function renderFfmpegCheck(st) {
   const note = $("ffNote"), get = $("ffGet");
@@ -3644,14 +3748,10 @@ function renderFfmpegCheck(st) {
   note.textContent = t("up to date") + " · " + t("checked {when}", { when: t("just now") });
 }
 
-async function refreshFfmpeg() {
+function renderFfmpeg(st) {
   const stateEl = $("ffState"), get = $("ffGet"), rem = $("ffRemove"), meta = $("ffMeta");
   const chk = $("ffCheck");
   if (!stateEl) return;
-  // the APK ships ffmpeg; showing a download button there would be a lie
-  // (v0.47.14 — the engine also answers 501, this just hides the row)
-  if (ANDROID()) { const f = $("ffmpegField"); if (f) f.classList.add("hidden"); return; }
-  const st = await api("/tools/ffmpeg").catch(() => null);
   if (!st) {
     // never leave "checking…" as the last word (v0.47.17)
     stateEl.textContent = t("could not check");
@@ -3667,7 +3767,6 @@ async function refreshFfmpeg() {
     if (chk) chk.classList.add("hidden");
     meta.textContent = t("a static build from ffmpeg-static, pinned by checksum");
     renderFfmpegCheck(st);
-    setTimeout(refreshFfmpeg, 800);
     return;
   }
   if (st.installed) {
@@ -3690,6 +3789,21 @@ async function refreshFfmpeg() {
   get.textContent = t("Download ({size})", { size: "~25 MB" });
   rem.classList.add("hidden");
   renderFfmpegCheck(st);
+}
+
+async function refreshFfmpeg() {
+  const stateEl = $("ffState");
+  if (!stateEl) return;
+  // the APK ships ffmpeg; showing a download button there would be a lie
+  // (v0.47.14 — the engine also answers 501, this just hides the row)
+  if (ANDROID()) { const f = $("ffmpegField"); if (f) f.classList.add("hidden"); return; }
+  const st = await api("/tools/ffmpeg").catch(() => null);
+  FF_STATE = st;
+  renderFfmpeg(st);
+  const d = (st && st.download) || {};
+  if (d.state === "downloading" || d.state === "unpacking") {
+    setTimeout(refreshFfmpeg, 800);
+  }
 }
 
 function initFfmpegRow() {
@@ -5570,6 +5684,12 @@ function whatsNewFor(seen, entries) {
 function showWhatsNew(entries, version) {
   const box = $("whatsNewList");
   box.innerHTML = "";
+  if (LANG === "id") {
+    const note = document.createElement("p");
+    note.className = "muted small";
+    note.textContent = t("Release notes are in English");
+    box.appendChild(note);
+  }
   for (const e of entries) {
     const sec = document.createElement("div");
     sec.className = "wnentry";
@@ -5610,11 +5730,10 @@ async function maybeShowWhatsNew() {
   if (CFG && CFG.version && seen === CFG.version) return;
   let data;
   try { data = await api("/whats-new"); } catch (_) { return; }
+  // Fresh install: seed silently so new users are not blocked by release notes.
+  if (!seen) { updStore.set(WN.seen, data.version); return; }
   if (seen === data.version) return;
-  // never seen a card: the current release introduces itself; afterwards it
-  // is strictly the entries newer than what this device last ran
-  const pick = seen ? whatsNewFor(seen, data.entries)
-                    : (data.entries || []).slice(0, 1);
+  const pick = whatsNewFor(seen, data.entries);
   if (!pick.length) { updStore.set(WN.seen, data.version); return; }
   showWhatsNew(pick, data.version);
 }
@@ -5790,11 +5909,30 @@ const TOUR = [
 ];
 let TOUR_ON = false;
 let TOUR_STEP = 0;
+let TOUR_DIR = 1;
+let TOUR_ACTIVE = [];
 let TOUR_RAF = 0;
 let TOUR_STEP_T = 0;
 let TOUR_CLOSE_T = 0;
 let TOUR_CLOSE_END = null;
 let TOUR_RETURN_FOCUS = null;
+
+function tourSteps() {
+  return (typeof TOUR_ACTIVE !== "undefined" && TOUR_ACTIVE.length) ? TOUR_ACTIVE : TOUR;
+}
+
+function tourApplicableSteps() {
+  const narrow = typeof window !== "undefined" && window.innerWidth < 1080;
+  return TOUR.filter((step) => {
+    if (step.sel === "#binsRail" && narrow) return false;
+    const node = document.querySelector(step.sel);
+    if (!node) return false;
+    if (step.sel === "#dlEmpty" && node.classList && node.classList.contains("hidden")) {
+      return false;
+    }
+    return true;
+  });
+}
 
 function clearTourMotion() {
   const ring = $("tourRing");
@@ -5811,14 +5949,17 @@ function clearTourMotion() {
 }
 
 function tourPlace() {
-  const step = TOUR[TOUR_STEP];
+  const list = tourSteps();
+  const step = list[TOUR_STEP];
   if (!step || !TOUR_ON) return;
   const target = document.querySelector(step.sel);
   const r = target && target.getBoundingClientRect ? target.getBoundingClientRect() : null;
   if (!r || r.width < 2 || r.height < 2) {
-    // a target this device does not show: move on, never point at nothing
-    TOUR_STEP += 1;
-    return TOUR_STEP >= TOUR.length ? tourEnd() : tourShow(true);
+    // a target this device does not show: skip in the direction the user moved
+    const dir = TOUR_DIR < 0 ? -1 : 1;
+    TOUR_STEP += dir;
+    if (TOUR_STEP >= list.length || TOUR_STEP < 0) return tourEnd();
+    return tourShow(true, dir);
   }
   const ring = $("tourRing");
   const card = $("tourCard");
@@ -5846,15 +5987,18 @@ function tourSchedulePlace() {
   });
 }
 
-function tourShow(animateStep = false) {
-  const step = TOUR[TOUR_STEP];
+function tourShow(animateStep = false, dir = 1) {
+  const list = tourSteps();
+  const step = list[TOUR_STEP];
   if (!step || !TOUR_ON) return;
+  TOUR_DIR = dir < 0 ? -1 : 1;
   if (step.tab) showTab(step.tab);
   if (step.subtab) showSettingsTab(step.subtab);
   $("tourTitle").textContent = t(step.title);
   $("tourBody").textContent = t(step.body);
-  $("tourCount").textContent = t("{i} of {n}", { i: TOUR_STEP + 1, n: TOUR.length });
-  $("tourNext").textContent = TOUR_STEP === TOUR.length - 1 ? t("Done") : t("Next");
+  $("tourCount").textContent = t("{i} of {n}", { i: TOUR_STEP + 1, n: list.length });
+  if ($("tourBack")) $("tourBack").disabled = TOUR_STEP <= 0;
+  $("tourNext").textContent = TOUR_STEP === list.length - 1 ? t("Done") : t("Next");
   // every step lands with the primary button focused: the walk is
   // keyboard-complete, not just keyboard-startable (v0.41.x audit)
   try { $("tourNext").focus({ preventScroll: true }); } catch (_) {}
@@ -5877,15 +6021,16 @@ function tourShow(animateStep = false) {
 }
 
 function tourNext() {
-  if (TOUR_STEP >= TOUR.length - 1) return tourEnd();
+  const list = tourSteps();
+  if (TOUR_STEP >= list.length - 1) return tourEnd();
   TOUR_STEP += 1;
-  tourShow(true);
+  tourShow(true, 1);
 }
 
 function tourBack() {
   if (TOUR_STEP <= 0) return;
   TOUR_STEP -= 1;
-  tourShow(true);
+  tourShow(true, -1);
 }
 
 function tourEnd() {
@@ -5980,14 +6125,17 @@ function startTour() {
   }
   clearTourMotion();
   if (!TOUR_ON) TOUR_RETURN_FOCUS = document.activeElement;
+  TOUR_ACTIVE = tourApplicableSteps();
+  if (!TOUR_ACTIVE.length) return;
   TOUR_ON = true;
   TOUR_STEP = 0;
+  TOUR_DIR = 1;
   shade.classList.remove("hidden", "closing");
   const ring = $("tourRing");
   if (ring) ring.classList.remove("tour-step");
   window.addEventListener("resize", tourSchedulePlace, { passive: true });
   window.addEventListener("scroll", tourSchedulePlace, { passive: true, capture: true });
-  tourShow(false);
+  tourShow(false, 1);
 }
 
 function wireWelcome() {
@@ -6528,20 +6676,22 @@ function syncStartState() {
   const unread = !empty && !refused && PROBE_OK_URL !== url;
   const dead = empty || refused || unread;
   $("bestBtn").disabled = dead;
-  if ($("quickBtn")) $("quickBtn").disabled = dead;
+  if ($("quickBtn")) $("quickBtn").disabled = empty || refused;
+  const refusedWhy = window.AndroidHost
+    ? t("this link cannot be read here — open it in the browser, press play, then Scan")
+    : t("this link cannot be read here — open it in the browser, then hand the stream over with the extension");
   const why = refused
-    ? (window.AndroidHost
-        ? t("this link cannot be read here — open it in the browser, press play, then Scan")
-        : t("this link cannot be read here — open it in the browser, then hand the stream over with the extension"))
+    ? refusedWhy
     : unread
       ? t("Probe first — the app has to read the link before it can download it")
       : "";
   for (const id of ["quickBtn", "bestBtn"]) {
     const b = $(id);
     if (!b) continue;
-    if (why) {
+    const msg = id === "quickBtn" ? (refused ? refusedWhy : "") : why;
+    if (msg) {
       if (!b.dataset.ownTitle) b.dataset.ownTitle = b.getAttribute("title") || "";
-      b.title = why;
+      b.title = msg;
     } else if (b.dataset.ownTitle !== undefined) {
       const own = b.dataset.ownTitle;
       if (own) b.title = own; else b.removeAttribute("title");
@@ -6886,6 +7036,37 @@ $("optionsSearch").oninput = (e) => renderOptions(e.target.value);
 function closeSettings() {
   showTab("download");
 }
+
+/** Android system Back/gesture hook (UX-17): closes the tour or top open
+ *  dialog, else returns to the Download tab, else lets Android exit. */
+window.suravidlBack = () => {
+  if (TOUR_ON) {
+    tourEnd();
+    return "handled";
+  }
+  const openAll = [...document.querySelectorAll(".overlay:not(.hidden):not(.closing)")];
+  const top = topOverlay(openAll);
+  if (top) {
+    if (top === $("confirmModal")) {
+      const no = $("confirmNo");
+      if (no && typeof no.click === "function") no.click();
+      else closeModal(top);
+    } else if (top === $("whatsNewModal") && wnVersion) {
+      dismissWhatsNew(wnVersion);
+    } else if (top === $("playModal")) {
+      closePlayer();
+    } else {
+      closeModal(top);
+    }
+    return "handled";
+  }
+  if (document.body && document.body.dataset && document.body.dataset.tab
+      && document.body.dataset.tab !== "download") {
+    showTab("download");
+    return "handled";
+  }
+  return "unhandled";
+};
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
@@ -7782,10 +7963,10 @@ function openPlayerSrc(title, src, ext) {
   }
   body.append(node);
   PLAY_NODE = node;            // v0.40.4: what the marks read
+  PLAY_MARK = { in: "", out: "" };
   $("markIn").classList.toggle("hidden", !isVideo);
   $("markOut").classList.toggle("hidden", !isVideo);
-  // v0.46.9: the cut appears for a playable take with a real file behind
-  // it; the reading starts from the fields' current marks
+  // v0.46.9: the cut appears for a playable take with a real file behind it
   $("cutTake").classList.toggle(
     "hidden", !(isVideo && PLAY_JOB && PLAY_JOB.filepath));
   renderMarkSay();
@@ -7807,6 +7988,8 @@ function closePlayer() {
   closeModal(modal);
   PLAY_NODE = null;            // v0.40.4: nothing left to mark
   PLAY_JOB = null;             // v0.46.9: and nothing left to cut
+  PLAY_MARK = { in: "", out: "" };
+  renderMarkSay();
   clearTimeout(modal._clearTimer);
   const clearDelay = motionMs(180);
   if (clearDelay === 0) {
@@ -7820,9 +8003,9 @@ function closePlayer() {
   }
 }
 
-/** v0.40.4: Mark in / Mark out — the player's own clock writes the clip
- *  fields, so a section is cut from what you are watching instead of a
- *  time typed from memory. */
+/** v0.40.4 / UX-09: Mark in / Mark out — stored locally in PLAY_MARK so
+ *  trimming a finished file never leaks clip timestamps into the Download
+ *  tab's next unrelated download. */
 function markClip(which) {
   const node = PLAY_NODE;
   if (!node) return;
@@ -7834,35 +8017,31 @@ function markClip(which) {
   // the in and ceil for the out: a mark may give back a frame, never
   // take one.
   const v = clock(which === "in" ? Math.floor(at) : Math.ceil(at));
-  if (which === "in") $("ovClipStart").value = v;
-  else $("ovClipEnd").value = v;
-  renderOvCount();
+  if (which === "in") PLAY_MARK.in = v;
+  else PLAY_MARK.out = v;
   renderMarkSay();
   toast(which === "in" ? t("clip starts at {v}", { v: v })
                        : t("clip ends at {v}", { v: v }));
 }
 
-/** The marks' own reading in the player's head (v0.46.9): the buttons
- *  wrote into a hidden form and nothing on screen ever said so. */
+/** The marks' own reading in the player's head (v0.46.9). */
 function renderMarkSay() {
   const say = $("markSay");
   if (!say) return;
-  const a = $("ovClipStart").value.trim();
-  const b = $("ovClipEnd").value.trim();
+  const a = PLAY_MARK.in.trim();
+  const b = PLAY_MARK.out.trim();
   say.textContent = a && b ? t("clip {a}–{b}", { a: a, b: b })
     : a ? t("in {a} — mark the out", { a: a })
       : b ? t("out {b} — mark the in", { b: b }) : "";
 }
 
-/** v0.46.9 "the cut": the marks trim the file you are watching. The old
- *  path pointed at a re-download that could not work (the output already
- *  existed; yt-dlp skipped it and the job claimed success — critique
- *  round 3's P0). Local, lossless, no network. */
+/** v0.46.9 "the cut": the marks trim the file you are watching. Local,
+ *  lossless, no network — reads PLAY_MARK only. */
 async function cutTake() {
   const job = PLAY_JOB;
   if (!job || !job.filepath) return;
-  const start = $("ovClipStart").value.trim();
-  const end = $("ovClipEnd").value.trim();
+  const start = PLAY_MARK.in.trim();
+  const end = PLAY_MARK.out.trim();
   if (!start || !end) {
     toast(t("mark both ends first — in and out"), "info");
     return;
