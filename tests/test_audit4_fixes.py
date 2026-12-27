@@ -222,7 +222,8 @@ def test_the_empty_state_sits_above_the_probe_card():
 
 
 def test_the_archive_master_toggle_sits_above_its_controls():
-    assert HTML.index('for="setArchive"') < HTML.index('id="archiveField"')
+    # UX-12 consolidated the two duplicate-skip checkboxes into #setDupMode
+    assert HTML.index('for="setDupMode"') < HTML.index('id="archiveField"')
 
 
 # -- css: the audit's claims, held to their evidence -------------------------

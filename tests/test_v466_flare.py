@@ -83,10 +83,13 @@ created_at only as fallback"
 
 
 def test_the_path_shows_its_tail():
+    # UX-07: render basename directly with full path in title; drop broken RTL bidi
     seg = CSS[CSS.index(".job .path {"):]
     seg = seg[:seg.index("}")]
-    assert "direction: rtl" in seg and "text-align: left" in seg, \
-        "elide the start; the filename is the point"
+    assert "direction: rtl" not in seg and "unicode-bidi" not in seg
+    assert "text-overflow: ellipsis" in seg
+    assert 'const pathEl = el("span", "path", baseName(j.filepath));' in APP
+    assert "pathEl.title = j.filepath;" in APP
 
 
 def test_the_engine_stamps_a_finish_time():

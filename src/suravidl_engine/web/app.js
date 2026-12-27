@@ -9,11 +9,37 @@ const H = () => ({
   "Content-Type": "application/json",
 });
 
+let ENGINE_OFFLINE = false;
+function setEngineOffline(on, err) {
+  const bar = $("offlineBanner");
+  ENGINE_OFFLINE = !!on;
+  if (!bar) return;
+  if (!on) {
+    bar.classList.add("hidden");
+    delete bar.dataset.sig;
+    return;
+  }
+  const why = (err && err.message) || t("no answer");
+  const msg = t("cannot reach the engine ({why}) — retrying…", { why });
+  if (bar.dataset.sig !== msg) {
+    bar.dataset.sig = msg;
+    bar.textContent = msg;
+  }
+  bar.classList.remove("hidden");
+}
+
 async function api(path, opts = {}) {
   // v0.46.8: every API read is live state — a cache serving a stale
   // /follows or /queue would lie to the user (a rig caught the browser
   // handing renderFollows a response older than its own delete)
-  const r = await fetch(path, { cache: "no-store", ...opts, headers: H() });
+  let r;
+  try {
+    r = await fetch(path, { cache: "no-store", ...opts, headers: H() });
+  } catch (err) {
+    if (!err || err.name !== "AbortError") setEngineOffline(true, err);
+    throw err;
+  }
+  if (ENGINE_OFFLINE) setEngineOffline(false);
   if (!r.ok) {
     let msg = `${r.status}`;
     let detail = null;
@@ -364,7 +390,7 @@ const STRINGS = { en: {}, id: {
   "Settings holds the rest": "Sisanya ada di Pengaturan",
   "Settings saved": "Pengaturan tersimpan",
   "Settings sections": "Bagian pengaturan",
-  "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after the window opens and remembers a fresh “up to date” answer for a few hours; on Linux, it opens the release page instead. The browser extension updates itself through Mozilla once the new version clears review.": "Pengaturan → Umum memeriksa rilis baru dan memasangnya — Cek sekarang, lalu Ambil. Pemeriksaan berjalan beberapa detik setelah jendela terbuka dan mengingat hasil “terbaru” selama beberapa jam; di Linux, tombolnya membuka halaman rilis. Ekstensi browser memperbarui dirinya lewat Mozilla setelah versi baru lolos tinjauan.",
+  "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after every launch; on Linux, it opens the release page instead. The browser extension updates itself through the Chrome Web Store or Mozilla Add-ons once the new version clears review.": "Pengaturan → Umum memeriksa rilis baru dan memasangnya — Cek sekarang, lalu Ambil. Pemeriksaan berjalan beberapa detik setelah setiap aplikasi dibuka; di Linux, tombolnya membuka halaman rilis. Ekstensi browser memperbarui dirinya lewat Chrome Web Store atau Mozilla Add-ons setelah versi baru lolos tinjauan.",
   "Share": "Bagikan",
   "Show": "Tampilkan",
   "Show all": "Tampilkan semua",
@@ -927,11 +953,11 @@ const STRINGS = { en: {}, id: {
   "Diagnostics": "Diagnostik",
   "versions, the ffmpeg probe, settings (secrets redacted by the engine), the log tail — paste the whole block into a bug report":
     "versi, probe ffmpeg, pengaturan (rahasia disunting oleh mesin), ekor log — tempel seluruh blok ke laporan bug",
-  "diagnostics copied — paste it into the report":
-    "diagnostik tersalin — tempel ke laporan",
+  "support info copied — paste it into the report":
+    "info dukungan tersalin — tempel ke laporan",
   "could not copy — select the text and copy it by hand":
     "tidak bisa menyalin — pilih teksnya lalu salin manual",
-  "could not build diagnostics: {msg}": "tidak bisa membuat diagnostik: {msg}",
+  "could not build support info: {msg}": "tidak bisa membuat info dukungan: {msg}",
   "yt-dlp log": "log yt-dlp",
   "Refresh": "Muat ulang",
   "nothing logged yet — turn on Verbose log for the deep one": "belum ada catatan — nyalakan Verbose log untuk versi detailnya",
@@ -1029,7 +1055,6 @@ const STRINGS = { en: {}, id: {
   "Parallel fragments, Retries, Speed limit and Proxy live here — press ? for the full manual on what each dial changes.":
     "Fragmen paralel, Percobaan ulang, Batas kecepatan, dan Proksi ada di sini — tekan ? untuk panduan lengkap fungsi masing-masing.",
   "suravidl": "suravidl",
-  "🐴 suravidl": "🐴 suravidl",
   "yt-dlp": "yt-dlp",
   "M4A": "M4A",
   "MP3": "MP3",
@@ -1072,10 +1097,12 @@ const STRINGS = { en: {}, id: {
   "Artist": "Artis",
   "Reddit share links (“/s/” shortcuts) only open in a browser — open it once, copy the full address (it becomes /r/…/comments/…), and paste that":
     "Tautan bagikan Reddit (pintasan “/s/”) hanya terbuka di browser — buka sekali, salin alamat lengkapnya (menjadi /r/…/comments/…), lalu tempel itu",
-  "the phone's ffmpeg can't convert subtitles for this container — set Subtitles to “sidecar” in Settings or use the MKV container, then retry":
-    "ffmpeg di ponsel tidak bisa mengonversi subtitle untuk wadah ini — atur Subtitle ke “sidecar” di Pengaturan atau gunakan wadah MKV, lalu coba lagi",
-  "your device is out of storage — free some space (Settings → Storage shows what is using it), then retry":
-    "penyimpanan perangkatmu penuh — kosongkan sebagian ruang (Pengaturan → Penyimpanan menampilkan pemakaiannya), lalu coba lagi",
+  "the phone's ffmpeg can't convert subtitles for this container — set Subtitles to “Download as files (.vtt)” in Settings or use the MKV container, then retry":
+    "ffmpeg di ponsel tidak bisa mengonversi subtitle untuk wadah ini — atur Subtitle ke “Unduh sebagai berkas (.vtt)” di Pengaturan atau gunakan wadah MKV, lalu coba lagi",
+  "your device is out of storage — free some space (Settings → Device shows what is using it), then retry":
+    "penyimpanan perangkatmu penuh — kosongkan sebagian ruang (Pengaturan → Perangkat menampilkan pemakaiannya), lalu coba lagi",
+  "the download drive is out of space — free some space on the download drive, then retry":
+    "ruang drive unduhan penuh — kosongkan sebagian ruang di drive unduhan, lalu coba lagi",
   "the thumbnail could not be embedded — this phone's ffmpeg cannot read its image format; the video itself is fine":
     "thumbnail tidak bisa disematkan — ffmpeg di ponsel ini tidak bisa membaca format gambarnya; videonya sendiri aman",
   "{n} stopped": "{n} berhenti",
@@ -1083,7 +1110,33 @@ const STRINGS = { en: {}, id: {
   "this job only — the setting stays as it is": "hanya tugas ini — pengaturan tetap seperti semula",
   "Check the link and queue best quality right away": "Periksa tautan lalu langsung antre kualitas terbaik",
   "Checking link…": "Memeriksa tautan…",
-  "Release notes are in English": "Catatan rilis dalam bahasa Inggris"
+  "Release notes are in English": "Catatan rilis dalam bahasa Inggris",
+  "Metadata: use my settings": "Metadata: ikuti pengaturan",
+  "Thumbnail: use my settings": "Thumbnail: ikuti pengaturan",
+  "cannot reach the engine ({why}) — retrying…": "tidak bisa menghubungi engine ({why}) — mencoba lagi…",
+  "you have v{v} · offline": "versi kamu v{v} · luring",
+  "you have v{v}": "versi kamu v{v}",
+  "Open Settings → Advanced →": "Buka Pengaturan → Lanjutan →",
+  "Stopped": "Berhenti",
+  "Look & language · applies immediately": "Tampilan & bahasa · langsung berlaku",
+  "Discard": "Batalkan",
+  "Unsaved changes · applies to new downloads": "Perubahan belum disimpan · berlaku untuk unduhan baru",
+  "changes discarded": "perubahan dibatalkan",
+  "Duplicate handling": "Penanganan duplikat",
+  "Skip if the file is still in my folder": "Lewati jika berkas masih ada di folder",
+  "Always skip previously downloaded (archive)": "Selalu lewati yang pernah diunduh (arsip)",
+  "Off — always download again": "Mati — selalu unduh ulang",
+  "remembered even if you move or delete the file": "tetap diingat meski berkas dipindah atau dihapus",
+  "downloads the video again even if it already exists": "mengunduh ulang video meski berkas sudah ada",
+  "Open Authentication →": "Buka Autentikasi →",
+  "Open in browser": "Buka di browser",
+  "{bytes} saved": "{bytes} tersimpan",
+  "Pause all": "Jeda semua",
+  "Pause all ({n})": "Jeda semua ({n})",
+  "Resume all": "Lanjutkan semua",
+  "Resume all ({n})": "Lanjutkan semua ({n})",
+  "paused {n}": "{n} dijeda",
+  "resumed {n}": "{n} dilanjutkan"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1120,7 +1173,7 @@ function applyStaticI18n(root) {
  *  (screen readers, hyphenation) and the window title. */
 function applyLanguageChrome() {
   document.documentElement.lang = LANG;
-  document.title = t("🐴 suravidl");
+  document.title = t("suravidl");
 }
 
 const ACTIVE = new Set(["queued", "downloading", "merging"]);
@@ -1215,9 +1268,11 @@ function humanErr(s, detail, url) {
   if (/\bsign[ -]?in\b|\blog[ -]?in\b|login required|private video|\bage\b/i.test(s))
     return t("the site wants a signed-in session — load cookies in Settings → Authentication");
   if (/encoder not found/i.test(s))
-    return t("the phone's ffmpeg can't convert subtitles for this container — set Subtitles to \u201csidecar\u201d in Settings or use the MKV container, then retry");
+    return t("the phone's ffmpeg can't convert subtitles for this container — set Subtitles to \u201cDownload as files (.vtt)\u201d in Settings or use the MKV container, then retry");
   if (/no space left|errno 28|disk (is )?full|not enough (free )?space/i.test(s))
-    return t("your device is out of storage — free some space (Settings → Storage shows what is using it), then retry");
+    return phone
+      ? t("your device is out of storage — free some space (Settings → Device shows what is using it), then retry")
+      : t("the download drive is out of space — free some space on the download drive, then retry");
   if (/timed? ?out|timeout/i.test(s))
     return t("the site never answered in time — check the connection and retry");
   // local/network failures had no arm, so the fallback echoed the raw line
@@ -1778,12 +1833,12 @@ function initDiagnostics() {
       openModal($("diagModal"));
       $("diagCopy").onclick = async () => {
         const ok = await copyText($("diagBox").value);
-        toast(ok ? t("diagnostics copied \u2014 paste it into the report")
+        toast(ok ? t("support info copied \u2014 paste it into the report")
                  : t("could not copy \u2014 select the text and copy it by hand"),
               ok ? "ok" : "bad");
       };
     } catch (e) {
-      toast(t("could not build diagnostics: {msg}", { msg: e.message }), "bad");
+      toast(t("could not build support info: {msg}", { msg: e.message }), "bad");
     } finally {
       open.classList.remove("busy");
     }
@@ -2034,6 +2089,17 @@ function relabelUI() {
   wireToken();   // the token chip and its title ride the language too (audit)
   if ($("archiveCount") && $("archiveCount").textContent.trim()) loadArchive();
   if ($("logModal") && !$("logModal").classList.contains("hidden")) loadLog();
+  if (typeof syncMediaDeps === "function") syncMediaDeps();
+  if (ENGINE_OFFLINE) {
+    const bar = $("offlineBanner");
+    if (bar) delete bar.dataset.sig;
+    setEngineOffline(true, null);
+  }
+  if (SETTINGS_DIRTY) {
+    const dmsg = t("Unsaved changes · applies to new downloads");
+    if ($("setMsg")) $("setMsg").textContent = dmsg;
+    if ($("ytdlpMsg")) $("ytdlpMsg").textContent = dmsg;
+  }
 }
 
 /** A rebuilt row is a repainted row: stamping every live row stale makes the
@@ -3452,9 +3518,11 @@ function progressPct(j) {
 }
 
 function jobSig(j) {
+  const saved = j.status === "paused" && j.progress && j.progress.downloaded_bytes
+    ? Math.floor(j.progress.downloaded_bytes) : 0;
   return j.status + "|" + (j.paused_reason || "") + "|" +
     (j.filepath ? "p" : "") + "|" + (j.error ? "e" : "") + "|" +
-    (j.note || "");
+    (j.note || "") + "|" + (saved ? "s" : "");
 }
 
 function metaParts(j) {
@@ -3519,18 +3587,25 @@ function renderQueueActions(jobs) {
   // v0.46.7 "the brief": the queue answers its own question before you
   // scroll — counts on the chips and one mono state line (critique round 2)
   const counts = { all: list.length, active: 0, filed: 0, error: 0, stopped: 0 };
-  for (const j of list) counts[queueBucket(j.status)] += 1;
+  let pausedN = 0;
+  for (const j of list) {
+    counts[queueBucket(j.status)] += 1;
+    if (j.status === "paused") pausedN += 1;
+  }
   const failed = counts.error;
   const filed = counts.filed;
   const filters = $("queueFilters");
   if (filters) {
-    const fsig = counts.all + "|" + counts.active + "|" + filed + "|" + failed + "|" + counts.stopped + "|" + LANG;
+    const fsig = counts.all + "|" + counts.active + "|" + filed + "|" + failed + "|" + counts.stopped + "|" + QFILTER + "|" + LANG;
     if (filters.dataset.sig !== fsig) {
       filters.dataset.sig = fsig;
       for (const b of filters.querySelectorAll("[data-qfilter]")) {
         const base = t(b.dataset.i18n || b.textContent);
         const n = counts[b.dataset.qfilter] || 0;
         b.textContent = n ? base + " " + n : base;
+        if (b.dataset.qfilter === "stopped") {
+          b.classList.toggle("hidden", !n && QFILTER !== "stopped");
+        }
       }
     }
   }
@@ -3551,18 +3626,28 @@ function renderQueueActions(jobs) {
       st.replaceChildren();
       parts.forEach(([text, tone], i) => {
         if (i) st.append(el("span", "qsep", "\u00b7"));
-        st.append(el("span", "sdot " + tone));
-        st.append(el("span", "", text));
+        const chip = el("span", "qstat");
+        chip.append(el("span", "sdot " + tone), el("span", "", text));
+        st.append(chip);
       });
     }
   }
   const box = $("queueActions");
   if (!box) return;
-  const asig = failed + "|" + filed + "|" + LANG;
+  const asig = counts.active + "|" + pausedN + "|" + failed + "|" + filed + "|" + LANG;
   if (box.dataset.sig === asig) return;
   box.dataset.sig = asig;
+  const pa = $("queuePauseAll"), ra = $("queueResumeAll");
   const rb = $("queueRetryFailed"), cb = $("queueClearFiled");
   const ch = $("queueClearHistory");
+  if (pa) {
+    pa.textContent = t("Pause all ({n})", { n: counts.active });
+    pa.classList.toggle("hidden", counts.active < 2);
+  }
+  if (ra) {
+    ra.textContent = t("Resume all ({n})", { n: pausedN });
+    ra.classList.toggle("hidden", pausedN < 2);
+  }
   rb.textContent = t("Retry failed ({n})", { n: failed });
   cb.textContent = t("Delete filed files ({n})", { n: filed });
   cb.title = t("deletes the filed files from your downloads folder");
@@ -3576,7 +3661,33 @@ function renderQueueActions(jobs) {
     ch.title = t("clear the history — the files stay in your downloads folder");
     ch.classList.toggle("hidden", !filed || ANDROID());
   }
-  box.classList.toggle("hidden", !failed && !filed);
+  box.classList.toggle("hidden", counts.active < 2 && pausedN < 2 && !failed && !filed);
+}
+
+async function pauseAllJobs() {
+  const { jobs } = await api("/jobs").catch(() => ({ jobs: [] }));
+  const active = (jobs || []).filter((j) => ACTIVE.has(j.status));
+  if (!active.length) return;
+  let n = 0;
+  for (const j of active) {
+    try { await api(`/jobs/${j.id}/pause`, { method: "POST" }); n += 1; }
+    catch (_) { /* keep pausing the rest */ }
+  }
+  toast(t("paused {n}", { n }));
+  refreshJobs();
+}
+
+async function resumeAllJobs() {
+  const { jobs } = await api("/jobs").catch(() => ({ jobs: [] }));
+  const paused = (jobs || []).filter((j) => j.status === "paused");
+  if (!paused.length) return;
+  let n = 0;
+  for (const j of paused) {
+    try { await api(`/jobs/${j.id}/resume`, { method: "POST" }); n += 1; }
+    catch (_) { /* keep resuming the rest */ }
+  }
+  toast(t("resumed {n}", { n }));
+  refreshJobs();
 }
 
 async function retryFailedJobs() {
@@ -3628,6 +3739,8 @@ async function clearFiledJobs() {
   refreshJobs();
   if (refreshStorageInfo) refreshStorageInfo();
 }
+if ($("queuePauseAll")) $("queuePauseAll").onclick = pauseAllJobs;
+if ($("queueResumeAll")) $("queueResumeAll").onclick = resumeAllJobs;
 $("queueRetryFailed").onclick = retryFailedJobs;
 $("queueClearFiled").onclick = clearFiledJobs;
 
@@ -4112,6 +4225,13 @@ function jobRow(j) {
     errEl.hidden = true;
     row.append(errEl);
     const r = el("div", "jrow");
+    const retry = el("button", "ghost-sm", t("Retry"));
+    retry.onclick = () => api(`/jobs/${j.id}/retry`, { method: "POST" })
+      .then(refreshJobs)
+      .catch((e) => toast(t("retry failed: {msg}", { msg: e.message }), "bad"));
+    const edit = el("button", "ghost-sm", t("Edit & retry"));
+    edit.title = t("load this job's URL and options into the Download tab");
+    edit.onclick = () => editAndRetry(j);
     const more = el("button", "linkbtn jrr-toggle", t("Show details"));
     more.setAttribute("aria-expanded", "false");
     more.setAttribute("aria-controls", errEl.id);
@@ -4121,7 +4241,6 @@ function jobRow(j) {
       more.textContent = open ? t("Hide details") : t("Show details");
       more.setAttribute("aria-expanded", open ? "true" : "false");
     };
-    r.append(more);
     const copy = el("button", "ghost-sm", t("Copy"));
     copy.title = t("copy the whole message");
     copy.onclick = async () => {
@@ -4141,11 +4260,28 @@ function jobRow(j) {
         toast(String(e), "bad");
       }
     };
-    const retry = el("button", "ghost-sm", t("Retry"));
-    retry.onclick = () => api(`/jobs/${j.id}/retry`, { method: "POST" })
-      .then(refreshJobs)
-      .catch((e) => toast(t("retry failed: {msg}", { msg: e.message }), "bad"));
-    r.append(copy, support, retry);
+    r.append(retry, edit, more, copy, support);
+    // contextual 1-click recovery actions (UX2-05)
+    if (j.error && /HTTP Error 403|forbidden|\bsign[ -]?in\b|\blog[ -]?in\b|login required|private video/i.test(j.error)) {
+      const authBtn = el("button", "ghost-sm", t("Open Authentication →"));
+      authBtn.onclick = () => {
+        showTab("settings");
+        showSettingsTab("auth");
+      };
+      r.append(authBtn);
+    } else if (j.error && /unsupported url|no (suitable )?extractor/i.test(j.error)) {
+      if (ANDROID() && window.AndroidHost && window.AndroidHost.openBrowser) {
+        const brBtn = el("button", "ghost-sm", t("Open in browser"));
+        brBtn.onclick = () => {
+          try { window.AndroidHost.openBrowser(j.url || ""); } catch (_) {}
+        };
+        r.append(brBtn);
+      } else {
+        const howBtn = el("button", "ghost-sm", t("How it works"));
+        howBtn.onclick = openExtGuide;
+        r.append(howBtn);
+      }
+    }
     // a certificate failure is the one case where "checks off" can help:
     // offer it on the row itself (v0.47.19)
     if (j.error && /certificate|SSL/i.test(j.error)) {
@@ -4185,7 +4321,9 @@ function jobRow(j) {
     }
   } else if (j.filepath) {
     const r = el("div", "jrow");
-    r.append(el("span", "path", j.filepath));
+    const pathEl = el("span", "path", baseName(j.filepath));
+    pathEl.title = j.filepath;
+    r.append(pathEl);
     if (DESKTOP) {
       const open = el("button", "ghost-sm", t("Open folder"));
       open.onclick = () => api(`/jobs/${j.id}/reveal`, { method: "POST" })
@@ -4292,6 +4430,31 @@ function jobRow(j) {
                   t("yt-dlp args: {args}", { args: j.raw_args })));
   }
 
+  const pausedBytes = j.status === "paused" && j.progress
+    ? Number(j.progress.downloaded_bytes || 0) : 0;
+  if (pausedBytes > 0) {
+    const total = Number((j.progress && j.progress.total_bytes) || 0);
+    const bar = el("div", "bar");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const pct = total ? Math.min(100, (pausedBytes / total) * 100) : 0;
+    if (total) bar.setAttribute("aria-valuenow", pct.toFixed(0));
+    const fill = el("div", "fill paused");
+    fill.style.transform = `scaleX(${total ? (pct / 100).toFixed(4) : "0"})`;
+    bar.append(fill);
+    row._barEl = bar;
+    row._fillEl = fill;
+    row.append(bar);
+    const savedLabel = total
+      ? `${Math.round(pct)}% · ${humanBytes(pausedBytes)} / ${humanBytes(total)}`
+      : humanBytes(pausedBytes);
+    const meta = el("div", "jmeta settled");
+    meta.append(el("span", "", t("{bytes} saved", { bytes: savedLabel })));
+    row._metaEl = meta;
+    row.append(meta);
+  }
+
   const actions = el("div", "jrow");
   if (ACTIVE.has(j.status)) {
     // pause keeps the bytes already fetched; cancel throws them away
@@ -4320,18 +4483,14 @@ function jobRow(j) {
       .then(refreshJobs)
       .catch((e) => toast(t("retry failed: {msg}", { msg: e.message }), "bad"));
     actions.append(r);
-  } else if (j.status === "error" || j.status === "interrupted") {
-    // only "Edit & retry": the plain Retry already sits beside the error
-    // message above, and two buttons doing one thing made failed rows look
-    // broken (UI review)
-    const edit = el("button", "ghost-sm", t("Edit & retry"));
-    edit.title = t("load this job's URL and options into the Download tab");
-    edit.onclick = () => editAndRetry(j);
-    actions.append(edit);
   }
   // every row can be deleted (a running one is stopped first, after a confirm)
   if (!trashHost) trashHost = actions;
-  trashHost.append(deleteButton(j));
+  const delBtn = deleteButton(j);
+  if (j.status === "error" || j.status === "interrupted") {
+    delBtn.classList.add("jdel-end");
+  }
+  trashHost.append(delBtn);
   if (actions.children.length) row.append(actions);
   row.dataset.sig = jobSig(j);
   return row;
@@ -4955,6 +5114,7 @@ async function refreshJobs() {
     ]);
     if (seq !== JOBS_SEQ) return;
     JOBS_FAILS = 0;
+    if (ENGINE_OFFLINE) setEngineOffline(false);
     LAST_JOBS = jobs;
     LAST_DISK = (health && health.disk) || null;
     renderDiskBanner(LAST_DISK, jobs);
@@ -5102,6 +5262,7 @@ async function refreshJobs() {
   } catch (e) {
     if (seq !== JOBS_SEQ) return;
     JOBS_FAILS += 1;
+    if (JOBS_FAILS >= 2) setEngineOffline(true, e);
     if (JOBS_FAILS === 3) showQueueTrouble(e);   // then keep retrying quietly
   } finally {
     JOBS_BUSY = false;
@@ -5196,6 +5357,8 @@ function renderUpdateRow() {
   // an available update makes "Check now" redundant; the row is crowded
   // enough at 360px without it (v0.41.x audit)
   if (chk) chk.classList.toggle("hidden", !!(u && u.update_available));
+  const installedVer = (u && u.current) || (CFG && CFG.version) || "";
+  const installedV = installedVer ? String(installedVer).replace(/^v/, "") : "";
   if (err) {
     // One error class the user can act on: a build that can't verify the
     // server's certificate (packaged Mac apps before v0.38.8 carried no CA
@@ -5203,9 +5366,10 @@ function renderUpdateRow() {
     // else stays raw — it's information, not noise.
     const cert = /CERTIFICATE_VERIFY_FAILED|certificate verify failed/i.test(String(err));
     state.textContent = t("could not check for updates");
+    const offlinePrefix = installedV ? t("you have v{v} · offline", { v: installedV }) + " · " : "";
     meta.textContent = cert
-      ? t("can't verify server certificates in this build — get the newest suravidl once and checks work from there · {when}", { when: when })
-      : `${err} · ${when}`;
+      ? offlinePrefix + t("can't verify server certificates in this build — get the newest suravidl once and checks work from there · {when}", { when: when })
+      : `${offlinePrefix}${err} · ${when}`;
     if (cert) {
       get.textContent = t("Open the releases page");
       get.classList.remove("hidden");
@@ -5219,7 +5383,9 @@ function renderUpdateRow() {
   }
   if (!u) {                       // no answer yet: say so, offer the button
     state.textContent = t("not checked yet");
-    meta.textContent = when;
+    meta.textContent = (last && last.at)
+      ? when
+      : (installedV ? t("you have v{v}", { v: installedV }) : "");
     get.classList.add("hidden");
     skip.classList.add("hidden");
     man.classList.add("hidden");
@@ -5824,7 +5990,7 @@ const FAQ = [
   ["What do the Network settings do?",
    "Settings → Network holds Parallel fragments (pieces fetched at once for HLS/DASH streams; 1 is safest), Retries (tries again on a flaky connection), Speed limit (e.g. 500K or 2M; blank = unlimited) and Proxy (http:// or socks5://; blank = direct). The ? beside “What these do” opens the full manual; saved changes apply to downloads that start afterwards."],
   ["How do I update?",
-   "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after the window opens and remembers a fresh “up to date” answer for a few hours; on Linux, it opens the release page instead. The browser extension updates itself through Mozilla once the new version clears review."],
+   "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after every launch; on Linux, it opens the release page instead. The browser extension updates itself through the Chrome Web Store or Mozilla Add-ons once the new version clears review."],
   ["The window appears before the app is ready — is that normal?",
    "Yes: the window opens straight away while the engine starts behind it, so a second of the app's name on your theme background is expected (on a Mac, the app also no longer unpacks itself on every launch). If the engine ever fails to start, the window shows the reason instead of sitting blank."],
 ];
@@ -5886,15 +6052,15 @@ function openExtGuide() {
 const TOUR = [
   { tab: "download", sel: "#url", title: "Paste any video link",
     body: "Any site yt-dlp knows, or a direct mp4/m3u8 stream — then press Probe." },
-  { sel: "#probeBtn", title: "Probe reads the page",
+  { tab: "download", sel: "#probeBtn", title: "Probe reads the page",
     body: "The real formats, quality, codecs and subtitles — what the site actually offers." },
-  { sel: "#dlEmpty", title: "The deck fills up here",
+  { tab: "download", sel: "#dlEmpty", title: "The deck fills up here",
     body: "After a probe this area lists the real formats: take one, or arm a take for the transport below." },
-  { sel: "#transport", title: "START commits a take",
+  { tab: "download", sel: "#transport", title: "START commits a take",
     body: "The armed take rides down here. START begins the download; Studio opens the extra options." },
   { tab: "queue", sel: "#jobs", title: "The queue",
     body: "Progress, speed and a live receipt for everything you start." },
-  { sel: "#binsRail", title: "Filed takes",
+  { tab: "queue", sel: "#binsRail", title: "Filed takes",
     body: "Finished downloads land in this rail — click one to play it." },
   { tab: "settings", sel: "#settingsTabs", title: "Settings holds the rest",
     body: "Download folder, ffmpeg, Updates, appearance, cookies and network — and the yt-dlp tab lists every option the engine takes." },
@@ -6210,6 +6376,7 @@ async function initAppControls() {
     wireQuitButton();
     $("androidSection").classList.remove("hidden");
     $("tabDevice").classList.remove("hidden");
+    if ($("quickShareField")) $("quickShareField").classList.remove("hidden");   // android-only row
     $("batteryBtn").onclick = () => window.AndroidHost.openBatterySettings();
     $("quitAppBtn").onclick = () => $("quitBtn").onclick();
     // browser cookie DBs aren't readable on Android — offer file import instead
@@ -6439,6 +6606,7 @@ window.onCookiesPicked = (path) => {
 // a tab switch reloads Settings from the server (showTab); that must not wipe
 // what the user typed but has not saved yet (v0.21.1 audit)
 let SETTINGS_DIRTY = false;
+let ARCHIVE_COUNT = 0;
 
 /** A dot on the Settings tab while the form holds edits the engine has not
  *  been told about. The tab is a primary destination: someone who changes the
@@ -6448,6 +6616,57 @@ function markSettingsDirty(on) {
   SETTINGS_DIRTY = on;
   const tab = document.querySelector('#tabs .tab[data-tab="settings"]');
   if (tab) tab.classList.toggle("has-dirty", on);
+  const foot = document.querySelector("#panel-settings .modal-foot");
+  if (foot) {
+    foot.classList.toggle("is-dirty", !!on);
+    foot.classList.toggle("is-clean", !on);
+  }
+  const yfoot = document.querySelector("#panel-ytdlp .foot-row");
+  if (yfoot) yfoot.classList.toggle("is-dirty", !!on);
+  const disc = $("setDiscard");
+  if (disc) disc.classList.toggle("hidden", !on);
+  const dmsg = on ? t("Unsaved changes · applies to new downloads") : "";
+  if ($("setMsg") && (on || $("setMsg").dataset.dirtyMsg === "1")) {
+    $("setMsg").textContent = dmsg;
+    $("setMsg").dataset.dirtyMsg = on ? "1" : "";
+  }
+  if ($("ytdlpMsg") && (on || $("ytdlpMsg").dataset.dirtyMsg === "1")) {
+    $("ytdlpMsg").textContent = dmsg;
+    $("ytdlpMsg").dataset.dirtyMsg = on ? "1" : "";
+  }
+}
+
+function syncMediaDeps() {
+  const subSel = $("setSubMode");
+  const subOff = subSel ? subSel.value === "off" : false;
+  const subKids = $("subChildrenField");
+  if (subKids) subKids.classList.toggle("is-dim", subOff);
+  for (const id of ["setSubLangs", "setSubAuto", "setSubSrt"]) {
+    const elNode = $(id);
+    if (elNode) {
+      elNode.disabled = subOff;
+      elNode.classList.toggle("is-dim", subOff);
+    }
+  }
+  const sbSel = $("setSbMode");
+  const sbOff = sbSel ? sbSel.value === "off" : false;
+  const sbCats = $("setSbCats");
+  if (sbCats) {
+    sbCats.disabled = sbOff;
+    sbCats.classList.toggle("is-dim", sbOff);
+  }
+  const dupSel = $("setDupMode");
+  const dupMode = dupSel ? dupSel.value : "disk";
+  const hint = $("dupModeHint");
+  if (hint) {
+    hint.textContent = dupMode === "archive"
+      ? t("remembered even if you move or delete the file")
+      : dupMode === "off"
+        ? t("downloads the video again even if it already exists")
+        : t("matched by the site's own id — the earlier file must still be on disk");
+  }
+  const arch = $("archiveField");
+  if (arch) arch.classList.toggle("hidden", dupMode !== "archive" && ARCHIVE_COUNT <= 0);
 }
 
 async function loadSettings() {
@@ -6478,8 +6697,11 @@ async function loadSettings() {
     $("setSubAuto").checked = !!s.subtitles_auto;
     $("setSbMode").value = s.sponsorblock_mode || "off";
     $("setSbCats").value = s.sponsorblock_categories || "";
-    if ($("setSkipDuplicates")) $("setSkipDuplicates").checked = s.skip_duplicates !== false;
-    $("setArchive").checked = !!s.archive;
+    if ($("setDupMode")) {
+      $("setDupMode").value = s.archive ? "archive"
+        : (s.skip_duplicates === false ? "off" : "disk");
+    }
+    syncMediaDeps();
     $("setFragments").value = s.fragments != null ? s.fragments : 1;
     $("setRetries").value = s.retries != null ? s.retries : 10;
     $("setMaxDownloads").value = s.max_downloads != null ? s.max_downloads : 0;
@@ -7388,8 +7610,8 @@ function settingsFormPayload() {
       subtitles_to_srt: $("setSubSrt").checked,
       sponsorblock_mode: $("setSbMode").value,
       sponsorblock_categories: $("setSbCats").value.trim(),
-      skip_duplicates: $("setSkipDuplicates") ? $("setSkipDuplicates").checked : true,
-      archive: $("setArchive").checked,
+      skip_duplicates: $("setDupMode") ? $("setDupMode").value !== "off" : true,
+      archive: $("setDupMode") ? $("setDupMode").value === "archive" : false,
       fragments: Number($("setFragments").value),
       retries: Number($("setRetries").value),
       max_downloads: Number($("setMaxDownloads").value),
@@ -7442,6 +7664,22 @@ async function saveAndToast(msgEl) {
 
 $("setSave").onclick = () => saveAndToast($("setMsg"));
 $("ytdlpSave").onclick = () => saveAndToast($("ytdlpMsg"));
+if ($("setDiscard")) {
+  $("setDiscard").onclick = async () => {
+    await loadSettings();
+    toast(t("changes discarded"), "info");
+  };
+}
+if ($("openAdvancedBtn")) {
+  $("openAdvancedBtn").onclick = () => {
+    showTab("settings");
+    showSettingsTab("advanced");
+  };
+}
+for (const id of ["setSubMode", "setSbMode", "setDupMode"]) {
+  const node = $(id);
+  if (node) node.addEventListener("change", syncMediaDeps);
+}
 $("setRawEnabled").onchange = (e) => renderRawAccess(e.target.checked);
 
 // anything the user edits in Settings marks the form dirty, so a tab switch
@@ -7645,9 +7883,10 @@ $("url").addEventListener("input", () => {
 });
 // Enter probes; Ctrl/Cmd+Enter is the shortcut for the one-tap path
 $("url").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); quickStart(); }
+  if (e.key !== "Enter") return;
+  if (e.metaKey || e.ctrlKey) { e.preventDefault(); quickStart(); }
+  else { doProbe(); }
 });
-$("url").addEventListener("keydown", (e) => { if (e.key === "Enter") doProbe(); });
 // the transport: picks arm a take; the START lamp commits it (v0.37.0)
 $("bestBtn").onclick = () => commitTake($("bestBtn"));
 $("studioBtn").onclick = () => {
@@ -8430,8 +8669,10 @@ async function loadArchive() {
   try {
     const a = await api("/archive");
     const n = a.count || 0;
+    ARCHIVE_COUNT = n;
     $("archiveCount").textContent = n
       ? (n === 1 ? t("· 1 entry") : t("· {n} entries", { n: n })) : t("· empty");
+    syncMediaDeps();
     const list = $("archiveList");
     list.replaceChildren();
     list.classList.remove("hidden");
@@ -8527,8 +8768,15 @@ function editAndRetry(j) {
     if ($("ovSplit")) $("ovSplit").checked = true;
     if ($("ovSplitField")) $("ovSplitField").hidden = false;
   }
+  const hasOv = !!(j.preset || Object.keys(ov).length);
   renderOvCount();
   showTab("download");
+  if ($("ovBlock")) $("ovBlock").open = hasOv;
+  if ($("url")) $("url").focus({ preventScroll: true });
+  const unsupported = /unsupported url|no (suitable )?extractor/i.test(j.error || "");
+  if (!unsupported && /^https?:\/\//i.test(String(j.url || "").trim())) {
+    doProbe();
+  }
   toast(t("loaded the failed settings — change what you like, then start it"), "info");
 }
 

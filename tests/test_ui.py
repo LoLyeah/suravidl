@@ -51,7 +51,7 @@ def test_index_has_new_controls(tmp_path):
                     "clearDownloadsBtn", "clearAppCopiesBtn",
                     "setTemplate", "setEmbMeta", "setEmbThumb", "setSubMode",
                     "setSubLangs", "setSubAuto", "setSbMode", "setSbCats",
-                    "setArchive", "setFragments", "setRateLimit", "setProxy",
+                    "setDupMode", "setFragments", "setRateLimit", "setProxy",
                     "setRawEnabled", "setRawArgs", "optionsBtn",
                     "optionsSearch", "optionsList", "optionsCount",
                     "sniffRow", "sniffBtn", "browserOffer", "browserOfferBtn",

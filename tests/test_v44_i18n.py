@@ -66,7 +66,7 @@ def test_the_wiring_applies_at_boot_and_on_switch():
     assert "n.textContent = t(n.dataset.i18n)" in APP
     assert '$("setLang").value = s.language === "id" ? "id" : "en"' in APP
     assert "langSel.onchange = () => setLanguage(langSel.value)" in APP
-    assert 'document.title = t("🐴 suravidl")' in APP   # the brand mark rides the key
+    assert 'document.title = t("suravidl")' in APP   # UX-16: no emoji in window title
 
 
 def test_settings_carry_the_language(tmp_path):

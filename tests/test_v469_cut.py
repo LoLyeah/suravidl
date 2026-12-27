@@ -163,8 +163,10 @@ def test_the_bins_card_carries_what_differs():
     assert 'bits.join(" · ")' in seg
     assert "baseName(j.filepath)" not in seg, (
         "the filename was the title's echo — it lives in the tooltip now")
-    assert "font-size: 12.5px;" in CSS[CSS.index(".bin-meta {"):
+    assert "font-size: 11px;" in CSS[CSS.index(".bin-meta {"):
                                       CSS.index(".bin-meta {") + 220]
+    assert "color: var(--muted);" in CSS[CSS.index(".bin-meta {"):
+                                         CSS.index(".bin-meta {") + 220]
 
 
 def test_the_cut_speaks_indonesian_too():

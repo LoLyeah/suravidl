@@ -130,9 +130,11 @@ def test_skip_duplicates_setting_validation_and_ui(tmp_path):
             s.update({"skip_duplicates": bad})
 
     media_panel = HTML.split('id="spanel-media"', 1)[1].split('id="spanel-presets"', 1)[0]
-    assert 'id="setSkipDuplicates"' in media_panel
-    assert "Don't download a video you already have" in media_panel
-    assert 'setSkipDuplicates' in APP
+    # UX-12 consolidated both duplicate toggles into one 3-state selector
+    assert 'id="setDupMode"' in media_panel
+    for val in ('value="disk"', 'value="archive"', 'value="off"'):
+        assert val in media_panel
+    assert "setDupMode" in APP
     assert "skip_duplicates" in APP
 
     app = api.create_app(download_dir=tmp_path / "dl", auth_token="t",

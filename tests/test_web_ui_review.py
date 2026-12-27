@@ -22,14 +22,14 @@ def test_the_whole_video_button_does_something():
 
 
 def test_a_failed_row_offers_one_retry_not_two():
-    """The error line already carries a Retry; the actions row added a second
-    identical one, so failed rows looked broken. (The last such branch is the
-    actions row — the earlier one renders the error line itself.)"""
-    seg = APP.rsplit(
-        '} else if (j.status === "error" || j.status === "interrupted") {', 1)[1]
-    seg = seg.split("// every row can be deleted")[0]
-    assert '"Edit & retry"' in seg
-    assert '"Retry"' not in seg, "the actions row must not add a second Retry"
+    """UX-07 groups Retry, Edit & retry, Show details, Copy, Support info and
+    Delete into one failed-row action row — never duplicating Retry."""
+    seg = APP.split('} else if (j.status === "error" || j.status === "interrupted") {', 1)[1]
+    seg = seg.split('} else if (j.filepath) {', 1)[0]
+    assert APP.count('} else if (j.status === "error" || j.status === "interrupted") {') == 1
+    assert seg.count('t("Retry")') == 1
+    assert seg.count('t("Edit & retry")') == 1
+    assert "r.append(retry, edit, more, copy, support);" in seg
 
 
 def test_an_outage_banner_leaves_when_the_engine_answers():

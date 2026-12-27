@@ -134,7 +134,6 @@ html[data-theme="amoled"] {
   --sheen: rgba(255,255,255,.06);
   --sel: rgba(232,163,62,.34);
   --ph: #8b95a1;
-  --lamp: rgba(232,163,62,.08);
 }
 
 /* ---------- the pine & cream scheme (v0.38.3) ----------
@@ -578,9 +577,8 @@ main { display: block; padding: 18px 20px 110px; }
 }
 .bin-meta {
   display: block; min-width: 0;
-  /* v0.46.9: the mono token band — it used to out-size the title it
-     echoed (critique round 3: 14px meta over a 12.5px title) */
-  font-size: 12.5px;
+  /* v0.46.9: the mono token band — quiet muted caption under the title */
+  font-size: 11px; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .bin-empty, .bins-empty { padding: 10px 4px; }
@@ -741,6 +739,7 @@ button { font: inherit; border: 0; cursor: pointer; }
   cursor: default;
 }
 .btn.danger { color: var(--err); border-color: var(--err-line); }
+@media (hover: hover) { .btn.danger:hover { background: var(--err-bg); border-color: var(--err); } }
 .btn.quit { color: var(--err); }
 .btn:disabled { opacity: .5; cursor: default; transform: none; }
 /* v0.49.4: the quick action is a ghost that sits on a card of the same fill —
@@ -773,7 +772,7 @@ button { font: inherit; border: 0; cursor: pointer; }
 .linkbtn {
   /* inline boxes ignore min-height, so the 44px touch rule never bit here
      (v0.41.x audit) — inline-flex makes the tap target real and centers it */
-  display: inline-flex; align-items: center;
+  display: inline-flex; align-items: center; gap: 5px;
   background: none; border: 0; padding: 2px 0; color: var(--accent-ink); font-size: 12.5px;
   text-decoration: underline; text-decoration-color: var(--accent-line);
   text-underline-offset: 3px; text-decoration-thickness: 1px;
@@ -819,9 +818,11 @@ input.mono { font-family: "Martian Mono", ui-monospace, "SF Mono", Menlo, monosp
   }
 }
 .check {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: flex-start; gap: 8px;
   color: var(--text); cursor: pointer;
 }
+.check > input[type="checkbox"] { flex: none; margin-top: 2px; }
+.check > span { min-width: 0; flex: 1 1 auto; line-height: 1.4; }
 .check.small, .check small { font-size: 13px; }
 .chk { display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
   color: var(--text); cursor: pointer; }
@@ -921,6 +922,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 }
 .audioRow .muted { font-size: 12.5px; margin-right: 2px; }
 .audioRow .qrow { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+#audioMore { width: auto; min-width: 150px; padding: 6px 32px 6px 10px; }
 
 /* the extension guide sheet: steps read as steps (v0.46.16) */
 .extguide { display: grid; gap: 10px; }
@@ -1001,6 +1003,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   .scope-say { grid-column: 1 / -1; max-width: none; }
   .scope .reading { font-size: 15px; }
 }
+@media (max-width: 420px) {
+  .scope { padding: 8px 10px; }
+  .scope .reading { font-size: 13.5px; letter-spacing: -.03em; }
+}
 
 /* ---------- the probe card ---------- */
 .paste-card { padding: 16px 18px 8px; }
@@ -1012,7 +1018,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
    used to carry a 7px "LED" in the same colour — a red dot before a title
    reads as "something is wrong", and the host is already printed in the
    meta line (owner's screenshot, 2026-10-21, v0.47.10 "the trim"). */
-.card[data-livery="youtube"] { --livery: #ff5252; }
+.card[data-livery="youtube"] { --livery: #d98982; }
 .card[data-livery="twitter"] { --livery: #8ab4f8; }
 .card[data-livery="vimeo"]   { --livery: #6fd3ff; }
 .card[data-livery="instagram"] { --livery: #e178c8; }
@@ -1219,7 +1225,7 @@ details.card { padding: 0 18px 6px; }
   text-overflow: clip; word-break: break-word;
 }
 .jobtitle:focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; border-radius: 4px; }
-.job .jmeta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.job .jmeta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 11.5px; }
 /* v0.47.6 "the clock" — the finishing step + its elapsed time */
 .job .jphase { margin-top: 6px; color: var(--muted); font-size: 12px;
   font-variant-numeric: tabular-nums; letter-spacing: .01em; }
@@ -1233,6 +1239,7 @@ details.card { padding: 0 18px 6px; }
 .qstate { display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
   margin: 2px 0 10px; font-size: 11.5px; letter-spacing: .04em; color: var(--muted);
   font-family: "Martian Mono", ui-monospace, Menlo, monospace; }
+.qstate .qstat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .qstate .qsep { color: var(--dim); }
 .qstate .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .qstate .sdot.amber { background: var(--accent); }
@@ -1258,10 +1265,8 @@ details.card { padding: 0 18px 6px; }
   font-size: 11.5px; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   flex: 1; min-width: 0;
-  /* v0.46.6: elide the START, not the tail — the filename is the point
-     (the collapsed path used to show only /home/ubuntu/… ) */
-  direction: rtl; text-align: left; unicode-bidi: plaintext;
 }
+.jrow .jdel-end { margin-left: auto; }
 /* the unfolded card reads like a receipt: size + the full saved path
    (v0.38.2 report — "other than name show us the file size and the
    location too; it's expanding for a reason"). Collapsed rows keep the
@@ -1305,7 +1310,7 @@ details.card { padding: 0 18px 6px; }
 .subbtn.on { color: var(--accent); border-bottom-color: var(--accent-line); }
 .subbtn .subcount { font-family: "Martian Mono", ui-monospace, Menlo, monospace;
   font-size: 11px; letter-spacing: 0; color: var(--dim);
-  background: var(--smoked-glass-strong); border-radius: 999px; padding: 1px 7px; }
+  background: var(--glass-bg-strong); border-radius: 999px; padding: 1px 7px; }
 .subbtn.on .subcount { color: var(--accent); }
 @media (hover: hover) { .subbtn:hover { color: var(--text); } }
 @media (pointer: coarse) { .subbtn { min-height: 44px; } }
@@ -1352,6 +1357,10 @@ details.card { padding: 0 18px 6px; }
 }
 .bar .fill.active {
   transition: transform var(--t-poll) linear;
+}
+.bar .fill.paused {
+  background: var(--dim);
+  box-shadow: none;
 }
 .bar .fill.active::after {
   content: ""; position: absolute; inset: 0;
@@ -1573,6 +1582,7 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
 }
 #panel-settings .modal-foot {
   position: sticky; z-index: 3; bottom: 12px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 14px 0 0; padding: 12px 14px;
   border: 1px solid var(--line); border-radius: 14px;
   background: var(--glass-bg-strong);
@@ -1584,7 +1594,51 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
      its denser pour below. */
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
+  transition: border-color var(--t-fast) var(--e-out), opacity var(--t-fast) var(--e-out),
+              background var(--t-fast) var(--e-out);
 }
+#panel-settings .modal-foot.is-clean {
+  background: var(--glass-bg);
+  border-color: var(--line-soft);
+}
+#panel-settings .modal-foot.is-clean .btn.prime {
+  background: var(--glass-bg-strong);
+  border-color: var(--line);
+  color: var(--muted);
+  box-shadow: none;
+  font-weight: 500;
+}
+#panel-settings .modal-foot.is-dirty,
+#panel-ytdlp .foot-row.is-dirty {
+  border-color: var(--accent-line);
+}
+.set-group-lbl {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--dim);
+  margin: 2px 0 12px;
+}
+.set-sep {
+  border: 0; border-top: 1px solid var(--line-soft);
+  margin: 18px 0 14px;
+}
+.dep-group.is-dim, .dep-input.is-dim {
+  opacity: .45;
+  transition: opacity var(--t-fast) var(--e-out);
+}
+#setGeoCountry, #setExtractorArgs {
+  display: block; width: 100%; box-sizing: border-box;
+}
+#setGeoCountry { margin-top: 6px; }
+#rawOffHint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.offline-banner {
+  padding: 8px 20px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--warn);
+  font-size: 12.5px;
+  text-align: center;
+}
+.offline-banner.hidden { display: none; }
 /* v0.45.11: the strip's frost was a silent no-op in Chromium — the card
    wrapper's own backdrop-filter makes it a backdrop root, and nested
    filters are quietly refused (A/B: strip visible vs hidden read the
@@ -1980,7 +2034,10 @@ footer .linkbtn { color: var(--accent-ink); }
 
 @media (pointer: coarse) {
   .btn, .btn.sm, .ghost-sm, .stab, .linkbtn, .check, .chk,
-  input[type="checkbox"], .swatch, .tab { min-height: 44px; }
+  .swatch, .tab { min-height: 44px; }
+  .linkbtn { min-width: 44px; justify-content: center; }
+  .help { position: relative; }
+  .help::after { content: ""; position: absolute; inset: -13px; }
   /* v0.49.1: the fields were the last controls under the thumb floor — 40px
      tall at 13-14px. iOS zooms the page on a focus under 16px, and a select
      is the one control a phone user hits most on this screen. */

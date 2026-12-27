@@ -82,6 +82,8 @@
   <button id="quitBtn" class="btn sm quit hidden" title="Quit suravidl" data-i18n-title="Quit suravidl"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></span><span data-i18n="Quit">Quit</span></button>
 </header>
 
+<div id="offlineBanner" class="offline-banner hidden" role="status" aria-live="polite"></div>
+
 <nav id="tabs" class="tabs" role="tablist" aria-label="suravidl">
   <button class="tab active" data-tab="download" role="tab" type="button" id="tabDownload" aria-controls="panel-download" aria-selected="true" tabindex="0">
     <span class="tab-ico"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></span></span><span class="tab-lbl" data-i18n="Download">Download</span></button>
@@ -319,12 +321,12 @@
                  that matters for one download: "off, even though my settings
                  say on" (v0.21.2 audit) -->
             <select id="ovMeta" aria-label="embed metadata for this download" data-i18n-aria="embed metadata for this download">
-              <option value="" data-i18n="use my settings">use my settings</option>
+              <option value="" data-i18n="Metadata: use my settings">Metadata: use my settings</option>
               <option value="on" data-i18n="embed metadata">embed metadata</option>
               <option value="off" data-i18n="do not embed metadata">do not embed metadata</option>
             </select>
             <select id="ovThumb" aria-label="embed thumbnail for this download" data-i18n-aria="embed thumbnail for this download">
-              <option value="" data-i18n="use my settings">use my settings</option>
+              <option value="" data-i18n="Thumbnail: use my settings">Thumbnail: use my settings</option>
               <option value="on" data-i18n="embed thumbnail">embed thumbnail</option>
               <option value="off" data-i18n="do not embed thumbnail">do not embed thumbnail</option>
             </select>
@@ -434,6 +436,7 @@
           <button class="btn sm" data-qfilter="active" aria-pressed="false" data-i18n="Active">Active</button>
           <button class="btn sm" data-qfilter="filed" aria-pressed="false" data-i18n="Filed">Filed</button>
           <button class="btn sm" data-qfilter="error" aria-pressed="false" data-i18n="Errors">Errors</button>
+          <button class="btn sm hidden" data-qfilter="stopped" aria-pressed="false" data-i18n="Stopped">Stopped</button>
         </div>
         <div class="queue-tools">
           <input id="queueSearch" type="search" spellcheck="false"
@@ -448,8 +451,10 @@
         </div>
       </div>
       <div id="queueActions" class="hidden">
+        <button id="queuePauseAll" class="btn sm hidden" type="button" data-i18n="Pause all">Pause all</button>
+        <button id="queueResumeAll" class="btn sm hidden" type="button" data-i18n="Resume all">Resume all</button>
         <button id="queueRetryFailed" class="btn sm hidden" type="button" data-i18n="Retry failed">Retry failed</button>
-        <button id="queueClearFiled" class="btn sm hidden" type="button" data-i18n="Delete filed files">Delete filed files</button>
+        <button id="queueClearFiled" class="btn sm danger hidden" type="button" data-i18n="Delete filed files">Delete filed files</button>
         <button id="queueClearHistory" class="btn sm ghost hidden" type="button" data-i18n="Clear history">Clear history</button>
       </div>
       <div id="diskBanner" class="disk-banner hidden" role="status" aria-live="polite"></div>
@@ -478,6 +483,7 @@
 
       <div class="subwrap" id="subwrap">
       <div class="spanel" id="spanel-general" role="tabpanel" aria-labelledby="stabGeneral">
+      <div class="set-group-lbl" data-i18n="Look &amp; language · applies immediately">Look &amp; language · applies immediately</div>
       <div class="field">
         <label class="lbl" id="lblAppearance" data-i18n="Appearance">Appearance</label>
         <div class="swatches" id="themeSwatches" role="group" aria-labelledby="lblAppearance">
@@ -548,6 +554,9 @@
 
       <p class="small muted" id="motionNote" hidden></p>
 
+      <hr class="set-sep"/>
+      <div class="set-group-lbl" data-i18n="Downloads">Downloads</div>
+
       <div class="field">
         <label class="lbl" for="setDir" data-i18n="Download folder">Download folder</label>
         <div class="jrow">
@@ -564,8 +573,8 @@
 
       <div class="field hidden" id="revealField">
         <label class="check small" for="setReveal">
-          <input id="setReveal" type="checkbox"/><span data-i18n=" Open the folder when a download finishes ">
-          Open the folder when a download finishes&nbsp;</span><span class="muted" data-i18n="(desktop app)">(desktop app)</span>
+          <input id="setReveal" type="checkbox"/><span><span data-i18n=" Open the folder when a download finishes ">
+          Open the folder when a download finishes&nbsp;</span><span class="muted" data-i18n="(desktop app)">(desktop app)</span></span>
         </label>
       </div>
 
@@ -576,7 +585,7 @@
         </span></label>
       </div>
 
-      <div class="field">
+      <div class="field hidden" id="quickShareField">
         <label class="check small" for="setQuickShare">
           <input id="setQuickShare" type="checkbox"/><span data-i18n=" A link shared to the app downloads at once (Android) ">
           A link shared to the app downloads at once (Android)
@@ -672,10 +681,10 @@
         </div>
         <div class="field">
           <label class="check small" for="setLiveFromStart">
-            <input id="setLiveFromStart" type="checkbox"/><span data-i18n=" Live streams: record from the beginning ">
+            <input id="setLiveFromStart" type="checkbox"/><span><span data-i18n=" Live streams: record from the beginning ">
             Live streams: record from the beginning
             </span><span class="muted" data-i18n="(when the site still serves it — otherwise from the moment you hit download)">(when the site still serves it — otherwise from
-              the moment you hit download)</span>
+              the moment you hit download)</span></span>
           </label>
         </div>
 
@@ -695,8 +704,8 @@
             Embed metadata (title, artist, description)
           </span></label>
           <label class="check small" for="setEmbThumb">
-            <input id="setEmbThumb" type="checkbox"/><span data-i18n=" Embed thumbnail ">
-            Embed thumbnail </span><span class="muted" data-i18n="(keeps the .jpg too)">(keeps the .jpg too)</span>
+            <input id="setEmbThumb" type="checkbox"/><span><span data-i18n=" Embed thumbnail ">
+            Embed thumbnail </span><span class="muted" data-i18n="(keeps the .jpg too)">(keeps the .jpg too)</span></span>
           </label>
         </div>
 
@@ -711,34 +720,30 @@
                  aria-label="subtitle languages, comma separated" data-i18n-aria="subtitle languages, comma separated"
                  placeholder="languages, e.g. en, id" data-i18n-ph="languages, e.g. en, id" />
         </div>
-        <div class="field">
+        <div class="field dep-group" id="subChildrenField">
           <label class="check small" for="setSubAuto">
             <input id="setSubAuto" type="checkbox"/><span data-i18n=" Include auto-generated captions ">
             Include auto-generated captions
           </span></label>
           <label class="check small" for="setSubSrt">
-            <input id="setSubSrt" type="checkbox"/><span data-i18n=" Convert subtitles to .srt ">
+            <input id="setSubSrt" type="checkbox"/><span><span data-i18n=" Convert subtitles to .srt ">
             Convert subtitles to .srt
             </span><span class="muted" data-i18n="(TVs and most players cannot read the .vtt that YouTube serves)">(TVs and most players cannot read the .vtt that
-              YouTube serves)</span>
+              YouTube serves)</span></span>
           </label>
         </div>
 
-        <div class="field">
-          <label class="check small" for="setSkipDuplicates">
-            <input id="setSkipDuplicates" type="checkbox"/><span data-i18n="Don't download a video you already have">Don't download a video you already have</span>
-          </label>
-          <div class="muted small hint" data-i18n="matched by the site's own id — the earlier file must still be on disk">matched by the site's own id — the earlier file must still be on disk</div>
+        <div class="field row">
+          <label class="lbl" for="setDupMode" data-i18n="Duplicate handling">Duplicate handling</label>
+          <select id="setDupMode" aria-label="Duplicate handling" data-i18n-aria="Duplicate handling">
+            <option value="disk" data-i18n="Skip if the file is still in my folder">Skip if the file is still in my folder</option>
+            <option value="archive" data-i18n="Always skip previously downloaded (archive)">Always skip previously downloaded (archive)</option>
+            <option value="off" data-i18n="Off — always download again">Off — always download again</option>
+          </select>
+          <span class="muted small" id="dupModeHint" data-i18n="matched by the site's own id — the earlier file must still be on disk">matched by the site's own id — the earlier file must still be on disk</span>
         </div>
 
-        <div class="field">
-          <label class="check small" for="setArchive">
-            <input id="setArchive" type="checkbox"/><span data-i18n=" Skip videos already downloaded before (archive) ">
-            Skip videos already downloaded before (archive)
-          </span></label>
-        </div>
-
-        <div class="field" id="archiveField">
+        <div class="field hidden" id="archiveField">
           <label class="lbl"><span data-i18n="Download archive ">Download archive
             </span><span class="muted small" id="archiveCount"></span></label>
           <div class="jrow">
@@ -884,8 +889,8 @@
       <div class="spanel hidden" id="spanel-advanced" role="tabpanel" aria-labelledby="stabAdvanced">
         <div class="field">
           <label class="check small" for="setRawEnabled">
-            <input id="setRawEnabled" type="checkbox"/><span data-i18n=" Enable raw yt-dlp arguments ">
-            Enable raw yt-dlp arguments </span><span class="muted" data-i18n="(power users — off by default)">(power users — off by default)</span>
+            <input id="setRawEnabled" type="checkbox"/><span><span data-i18n=" Enable raw yt-dlp arguments ">
+            Enable raw yt-dlp arguments </span><span class="muted" data-i18n="(power users — off by default)">(power users — off by default)</span></span>
           </label>
           <span class="muted small"><span data-i18n="The literal “every feature” switch. Once it is on, the arguments field in the ">The literal “every feature” switch. Once it is on,
             the arguments field in the </span><button id="optionsBtn" class="linkbtn" type="button" data-i18n="yt-dlp tab →">yt-dlp tab →</button><span data-i18n=" becomes editable, and every option yt-dlp supports can be browsed there.">
@@ -939,8 +944,9 @@
       </div><!-- /spanel-device -->
       </div><!-- /subwrap -->
 
-      <div class="modal-foot">
+      <div class="modal-foot is-clean">
         <button id="setSave" class="btn prime" data-i18n="Save">Save</button>
+        <button id="setDiscard" class="btn ghost-sm hidden" type="button" data-i18n="Discard">Discard</button>
         <span id="setMsg" class="muted small"></span>
       </div>
     </section>
@@ -980,11 +986,11 @@
         <div class="field">
           <label class="lbl" data-i18n="Verbosity">Verbosity</label>
           <label class="check small" for="setVerbose">
-            <input id="setVerbose" type="checkbox"/><span data-i18n=" Verbose log ">
-            Verbose log </span><span class="muted" data-i18n="(yt-dlp&#x27;s full log — debugging)">(yt-dlp's full log — debugging)</span>
+            <input id="setVerbose" type="checkbox"/><span><span data-i18n=" Verbose log ">
+            Verbose log </span><span class="muted" data-i18n="(yt-dlp&#x27;s full log — debugging)">(yt-dlp's full log — debugging)</span></span>
           </label>
           <div class="jrow"><button id="logOpen" class="btn sm" type="button" data-i18n="View log">View log</button>
-            <button id="diagOpen" class="btn sm" type="button" data-i18n="Copy diagnostics">Copy diagnostics</button></div>
+            <button id="diagOpen" class="btn sm" type="button" data-i18n="Copy support info">Copy support info</button></div>
         </div>
 
         <div class="field">
@@ -1000,8 +1006,8 @@
 
         <div class="field">
           <label class="check small" for="setNoCheckCerts">
-            <input id="setNoCheckCerts" type="checkbox"/><span data-i18n=" Skip TLS certificate checks ">
-            Skip TLS certificate checks </span><span class="muted" data-i18n="(for a TLS-inspecting proxy)">(for a TLS-inspecting proxy)</span>
+            <input id="setNoCheckCerts" type="checkbox"/><span><span data-i18n=" Skip TLS certificate checks ">
+            Skip TLS certificate checks </span><span class="muted" data-i18n="(for a TLS-inspecting proxy)">(for a TLS-inspecting proxy)</span></span>
           </label>
         </div>
 
@@ -1037,6 +1043,7 @@
       <div id="rawOffHint" class="field hidden">
         <span class="muted small" data-i18n="Off — enable “raw yt-dlp arguments” in Settings → Advanced to edit them.">Off — enable “raw yt-dlp arguments” in
           Settings → Advanced to edit them.</span>
+        <button id="openAdvancedBtn" class="linkbtn" type="button" data-i18n="Open Settings → Advanced →">Open Settings → Advanced →</button>
       </div>
       <div id="rawEditor" class="field">
         <label class="lbl" for="setRawArgs" data-i18n="Arguments">Arguments</label>
@@ -1092,7 +1099,7 @@
 <div id="diagModal" class="overlay hidden" role="dialog" aria-modal="true"
      aria-labelledby="diagTitle">
   <div class="modal glass">
-    <div class="modal-head"><h2 id="diagTitle" data-i18n="Diagnostics">Diagnostics</h2></div>
+    <div class="modal-head"><h2 id="diagTitle" data-i18n="Support info">Support info</h2></div>
     <p class="muted" data-i18n="versions, the ffmpeg probe, settings (secrets redacted by the engine), the log tail — paste the whole block into a bug report">versions, the ffmpeg probe, settings (secrets redacted by the engine), the log tail — paste the whole block into a bug report</p>
     <textarea id="diagBox" readonly spellcheck="false" aria-label="diagnostics"></textarea>
     <div class="modal-foot right">

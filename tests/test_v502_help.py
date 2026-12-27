@@ -91,7 +91,8 @@ def test_faq_covers_download_folder_ffmpeg_updates_network_and_startup():
     upd_a = by_q["How do I update?"]
     assert "Settings → General checks for a new release and installs it — Check now, then Get it." in upd_a
     assert "Linux" in upd_a
-    assert "few hours" in upd_a
+    assert "every launch" in upd_a
+    assert "Chrome Web Store" in upd_a and "Mozilla Add-ons" in upd_a
 
     net_entries = [a for q, a in by_q.items() if "network" in q.lower()]
     assert net_entries, "missing Network settings FAQ entry"
