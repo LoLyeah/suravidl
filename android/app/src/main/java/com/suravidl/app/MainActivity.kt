@@ -43,6 +43,13 @@ class MainActivity : AppCompatActivity() {
      *  to a page that exists yet. */
     private var pageLoaded = false
 
+    /** Set as soon as loadEngineUi() hands the verified engine HTML to the
+     *  WebView. loadDataWithBaseURL does not always report a base URL that
+     *  starts with engineOrigin() in onPageFinished (some WebViews report
+     *  "about:blank" or null), so the flag — not URL string matching — says
+     *  this page is our engine UI. */
+    private var engineUiRequested = false
+
     /** A link shared from another app, waiting for the UI to be ready. */
     private var pendingSharedUrl: String? = null
 
@@ -71,8 +78,7 @@ class MainActivity : AppCompatActivity() {
         webView.settings.domStorageEnabled = true
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                val isEnginePage = url != null && url.startsWith(engineOrigin())
-                if (isEnginePage) {
+                if (engineUiRequested) {
                     pageLoaded = true
                     deliverSharedUrl()      // a link shared while the UI was loading
                     maybeRequestNotificationPermission()
@@ -337,6 +343,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runOnUiThread {
+            engineUiRequested = true
             webView.loadDataWithBaseURL(base, body, "text/html", "utf-8", null)
         }
     }
@@ -410,6 +417,7 @@ class MainActivity : AppCompatActivity() {
         try {
             c.setRequestProperty("Authorization", "Bearer $token")
             c.connectTimeout = 2000
+            c.readTimeout = 3000
             val json = JSONObject(c.inputStream.bufferedReader().readText())
             val theme = json.optString("theme", "dark")
             val lang = if (json.optString("language", "en") == "id") "id" else "en"
@@ -877,6 +885,7 @@ class MainActivity : AppCompatActivity() {
             c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("Content-Type", "application/json")
             c.connectTimeout = 3000
+            c.readTimeout = 3000
             c.doOutput = true
             val body = JSONObject().put("cookies_file", path).toString()
             c.outputStream.use { it.write(body.toByteArray()) }

@@ -73,7 +73,7 @@ def test_ux19_post_notifications_deferred_past_oncreate():
     on_create = on_create[:on_create.index("private fun maybeRequestNotificationPermission()")]
     assert "ActivityCompat.requestPermissions" not in on_create
     assert "maybeRequestNotificationPermission()" in on_create
-    assert "isEnginePage" in on_create
+    assert "engineUiRequested" in on_create
     assert "shouldShowRequestPermissionRationale" in MAIN_KT
     assert "Download notifications" in MAIN_KT
 
