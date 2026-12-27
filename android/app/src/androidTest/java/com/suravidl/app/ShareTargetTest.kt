@@ -85,7 +85,11 @@ class ShareTargetTest {
             .setAction(Intent.ACTION_SEND)
             .setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Watch this: http://10.0.2.2:8801/tiny.mp4, great")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Start a FRESH MainActivity task for this check: earlier tests leave
+            // the warm activity (started by AppStartupTest/HandoffTest) behind
+            // BrowserActivity with a WebView whose load may never have finished,
+            // so onNewIntent would hand the link to a page that never calls back.
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         // Clear the detail log BEFORE launching: a warm MainActivity delivers
         // the share in onNewIntent almost immediately, so deleting it after
         // startActivity() could wipe the very line this test is waiting for.
