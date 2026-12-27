@@ -121,13 +121,22 @@
     <section class="card paste-card">
       <label class="lbl" for="url" data-i18n="Source">Source</label>
       <div class="paste">
-        <input id="url" type="text" spellcheck="false"
-               placeholder="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link" data-i18n-ph="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link"/>
+        <div class="url-wrap">
+          <input id="url" type="text" spellcheck="false"
+                 placeholder="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link" data-i18n-ph="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link"/>
+          <button id="urlPasteBtn" class="url-act" type="button"
+                  aria-label="Paste link from clipboard" data-i18n-aria="Paste link from clipboard"
+                  title="Paste link from clipboard" data-i18n-title="Paste link from clipboard" data-i18n="Paste">Paste</button>
+          <button id="urlClearBtn" class="url-act url-clear hidden" type="button"
+                  aria-label="Clear link" data-i18n-aria="Clear link"
+                  title="Clear link" data-i18n-title="Clear link">×</button>
+        </div>
         <button id="probeBtn" class="btn prime" data-i18n="Probe">Probe</button>
         <button id="quickBtn" class="btn sm" data-i18n="Download now"
                 title="Check the link and queue best quality right away"
                 data-i18n-title="Check the link and queue best quality right away">Download now</button>
       </div>
+      <div id="dropHint" class="drop-hint hidden" role="status" aria-live="polite"></div>
       <div id="probeSay" class="msg hidden" role="status"></div>
       <div id="probeMsg" class="msg muted"></div>
       <button id="probeDetails" class="linkbtn hidden" type="button" aria-expanded="false" aria-controls="probeMsg" data-i18n="Show details">Show details</button>
@@ -179,8 +188,14 @@
 
     <section id="probeCard" class="card hidden">
       <div class="probe-head">
-        <span id="probeTitle" class="title"></span>
-        <span id="probeMeta" class="chip"></span>
+        <img id="probeThumb" class="probe-thumb hidden" alt="" loading="lazy" referrerpolicy="no-referrer"/>
+        <div class="probe-id">
+          <span id="probeTitle" class="title"></span>
+          <div class="probe-sub">
+            <span id="probeMeta" class="chip"></span>
+            <span id="probeUploader" class="muted small hidden"></span>
+          </div>
+        </div>
         <span class="spacer"></span>
       </div>
       <!-- what rides the NEXT download, said where the downloads start (v0.35.0):
@@ -243,7 +258,7 @@
         <span class="muted" data-i18n="Playlist items:">Playlist items:</span>
         <input id="playlistItems" type="text" spellcheck="false" aria-label="Playlist items to download" data-i18n-aria="Playlist items to download"
                placeholder="blank = all · e.g. 1-10,15" data-i18n-ph="blank = all · e.g. 1-10,15"/>
-        <button id="playlistBtn" class="btn sm" data-i18n="Download playlist">Download playlist</button>
+        <button id="playlistBtn" class="btn sm hidden" hidden aria-hidden="true" tabindex="-1" data-i18n="Download playlist">Download playlist</button>
         <button id="followBtn" class="btn sm"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-star"/></svg></span><span id="followSay" data-i18n="Follow">Follow</span></button>
         <button id="plAll" class="btn ghost-sm" data-i18n="All">All</button>
         <button id="plNone" class="btn ghost-sm" data-i18n="None">None</button>
@@ -275,7 +290,6 @@
           </span><span class="muted" data-i18n="— fills these fields from a saved bundle">— fills these fields from a saved bundle</span></label>
         <div class="jrow">
           <select id="ovPreset"></select>
-          <button id="ovApply" class="btn sm" type="button" data-i18n="Apply">Apply</button>
           <button id="ovClear" class="btn sm" type="button" data-i18n="Clear">Clear</button>
         </div>
         <div class="muted small hidden" id="ovPresetInfo"></div>
@@ -393,6 +407,11 @@
         <textarea id="batchUrls" rows="6" spellcheck="false"
           placeholder="Paste up to 20 links, one per line" data-i18n-ph="Paste up to 20 links, one per line"></textarea>
         <div id="batchHint" class="muted small" data-i18n="one per line — up to 20 per batch; Check first looks before anything queues">one per line — up to 20 per batch; Check first looks before anything queues</div>
+        <div id="batchPresetRow" class="audioRow batch-preset-row">
+          <label class="muted" for="batchPreset" data-i18n="Preset for this batch">Preset for this batch</label>
+          <select id="batchPreset" aria-label="Preset for this batch" data-i18n-aria="Preset for this batch"></select>
+          <span id="batchDefaultBadge" class="chip hidden"></span>
+        </div>
         <div id="batchRow" class="audioRow hidden">
           <span class="muted" id="batchCount"></span>
           <button id="batchCheck" class="btn sm hidden" data-i18n="Check first">Check first</button>
@@ -470,6 +489,15 @@
       <div class="page-head">
         <h2 data-i18n="Settings">Settings</h2>
       </div>
+
+      <label class="optsearch settings-search">
+        <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="settingsSearch" type="search" spellcheck="false"
+               aria-label="Find a setting" data-i18n-aria="Find a setting"
+               placeholder="Find a setting… (e.g. proxy, subtitles, cookies)"
+               data-i18n-ph="Find a setting… (e.g. proxy, subtitles, cookies)"/>
+      </label>
+      <div id="settingsSearchEmpty" class="empty muted hidden" role="status" data-i18n="No matching settings">No matching settings</div>
 
       <div class="subtabs" id="settingsTabs" role="tablist" aria-label="Settings sections" data-i18n-aria="Settings sections">
         <button class="stab active" id="stabGeneral" data-stab="general" type="button" role="tab" aria-controls="spanel-general" aria-selected="true" data-i18n="General">General</button>

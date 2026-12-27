@@ -86,7 +86,7 @@ def test_index_is_a_four_tab_shell(tmp_path):
                     "setRetries", "setMaxDownloads", "qualityRow", "qualityBtns",
                     "testCookies", "cookiesMsg",
                     # M17: per-download overrides + presets + empty states
-                    "ovBlock", "ovCount", "ovPreset", "ovApply", "ovClear",
+                    "ovBlock", "ovCount", "ovPreset", "ovClear",
                     "ovSubs", "ovSubLangs", "ovSb", "ovMeta", "ovThumb",
                     "ovRawRow", "ovRaw", "ovHint", "dlEmpty", "stabPresets",
                     "spanel-presets", "presetList", "presetName", "presetSave",
@@ -155,7 +155,7 @@ def test_app_js_wires_the_minimal_inline_ids():
     small here): make sure the halves stay together."""
     js = _app_js()
     assert "renderQualityRow" in js and "qualityBtns" in js
-    assert "OV.qualities" in js and "renderQualityRow(url, info.site_quality)" in js
+    assert "OV.qualities" in js and "renderQualityRow(url, info.site_quality, usable)" in js
     assert "/auth/check" in js and 'testCookies").onclick' in js
     # the list must come from the engine, never hard-coded here
     assert "height<=1080" not in js
@@ -192,8 +192,8 @@ def test_app_js_builds_the_playlist_pick_list():
 def test_app_js_marks_the_remembered_quality_without_applying_it():
     """M20: a remembered pick is an offer — the chip is marked, not clicked."""
     js = _app_js()
-    assert "renderQualityRow(url, info.site_quality)" in js
-    assert "function renderQualityRow(url, remembered)" in js
+    assert "renderQualityRow(url, info.site_quality, usable)" in js
+    assert "function renderQualityRow(url, remembered, formats)" in js
     assert "remembered && q.key === remembered" in js and 'last ? t("{label} · last used", { label: q.label }) : q.label' in js
     # every chip ARMS a take now — the transport's START commits it (v0.37.0)
     # (the arm carries the button so a commit can disable it while it flies)

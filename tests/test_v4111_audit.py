@@ -212,6 +212,6 @@ def test_type_scale_one_lamp_and_no_stale_names():
     assert "header h1 { font-size: 18px;" in CSS
     assert ".card h2 { margin: 0 0 12px; font-size: 16px;" in CSS
     assert "Nova Rose" not in APP, "the stale palette name is gone"
-    # one lamp: Get it and Download playlist step off prime
+    # one lamp: Get it steps off prime; duplicate Download playlist is hidden (UX-05)
     assert 'id="updGet" class="btn sm hidden"' in HTML
-    assert 'id="playlistBtn" class="btn sm"' in HTML
+    assert 'id="playlistBtn" class="btn sm hidden"' in HTML

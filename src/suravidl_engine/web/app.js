@@ -1136,7 +1136,29 @@ const STRINGS = { en: {}, id: {
   "Resume all": "Lanjutkan semua",
   "Resume all ({n})": "Lanjutkan semua ({n})",
   "paused {n}": "{n} dijeda",
-  "resumed {n}": "{n} dilanjutkan"
+  "resumed {n}": "{n} dilanjutkan",
+  "Preset for this batch": "Preset untuk batch ini",
+  "Use my settings": "Ikuti pengaturan",
+  "Default preset: {name}": "Preset bawaan: {name}",
+  "Duration": "Durasi",
+  "1 item": "1 item",
+  "1 selected": "1 dipilih",
+  "{n} selected": "{n} dipilih",
+  "START · {n} items": "MULAI · {n} item",
+  "START · {n} selected": "MULAI · {n} dipilih",
+  "START · playlist": "MULAI · daftar putar",
+  "{pick} · {sel}": "{pick} · {sel}",
+  "Paste": "Tempel",
+  "Paste link from clipboard": "Tempel tautan dari papan klip",
+  "Clear link": "Hapus tautan",
+  "clipboard unavailable — press Ctrl/Cmd+V in the box": "papan klip tidak tersedia — tekan Ctrl/Cmd+V di kotak",
+  "Drop link to probe — or multiple links for Batch": "Jatuhkan tautan untuk diperiksa — atau beberapa tautan untuk Batch",
+  "clip cleared": "klip dihapus",
+  "Keyboard shortcuts": "Pintasan keyboard",
+  "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; Esc closes any dialog.": "Enter memeriksa tautan; Ctrl/Cmd+Enter langsung memeriksa dan mengunduh kualitas terbaik; / memfokuskan kotak tautan atau pencarian; Alt+1–4 berpindah tab; Ctrl/Cmd+S menyimpan Pengaturan; Esc menutup dialog.",
+  "Find a setting": "Cari pengaturan",
+  "Find a setting… (e.g. proxy, subtitles, cookies)": "Cari pengaturan… (mis. proxy, takarir, cookie)",
+  "No matching settings": "Tidak ada pengaturan yang cocok"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1174,6 +1196,9 @@ function applyStaticI18n(root) {
 function applyLanguageChrome() {
   document.documentElement.lang = LANG;
   document.title = t("suravidl");
+  if (typeof updateDocumentTitle === "function" && LAST_JOBS && LAST_JOBS.length) {
+    updateDocumentTitle(LAST_JOBS);
+  }
 }
 
 const ACTIVE = new Set(["queued", "downloading", "merging"]);
@@ -1331,6 +1356,28 @@ function liveryOf(extractor) {
   return "";
 }
 
+/** Human-readable extractor label for chips and scopes (e.g. youtube:tab → YouTube). */
+function displayExtractor(extractor) {
+  const raw = String(extractor || "").trim();
+  if (!raw) return "";
+  const base = raw.replace(/:(?:tab|playlist)$/i, "");
+  const NAMES = {
+    youtube: "YouTube",
+    twitter: "X / Twitter",
+    tiktok: "TikTok",
+    instagram: "Instagram",
+    vimeo: "Vimeo",
+    facebook: "Facebook",
+    reddit: "Reddit",
+    twitch: "Twitch",
+    soundcloud: "SoundCloud",
+    bandcamp: "Bandcamp",
+    dailymotion: "Dailymotion",
+    bilibili: "Bilibili",
+  };
+  return NAMES[base.toLowerCase()] || base;
+}
+
 /* ---------- the transport: arm a take, then commit it (v0.37.0) ---------- */
 /** Choosing and downloading used to be the same click on eleven controls.
  *  The deck now works like a room: picks ARM a take (one at a time — the
@@ -1373,19 +1420,60 @@ function renderTake() {
   const lamp = $("bestBtn");
   if (!say || !lamp) return;
   const armed = TAKE.fmt || TAKE.preset;
-  // v0.46.8: the transport take is a glance, not a sentence — "audio ·
-  // keep original" truncated to "audio · k…" on a phone; the START button
-  // already spells the full take, so the reading just says "audio"
-  say.textContent = armed
-    ? (TAKE.preset
-        ? (TAKE.label === "keep original" ? t("audio")
-           : t("audio · {label}", { label: t(TAKE.label) }))
-        : t(TAKE.label))
-    : t("best available");
-  say.classList.toggle("set", !!armed);
-  lamp.textContent = armed
-    ? t("START · {label}", { label: t(TAKE.label || "take") })
-    : t("START · best");
+  const pl = typeof playlistMode === "function" && playlistMode();
+  if (pl) {
+    const total = (PLAYLIST && PLAYLIST.count) || (typeof pickedBoxes === "function" ? pickedBoxes().length : 0);
+    const text = typeof playlistFieldText === "function" ? playlistFieldText() : "";
+    const want = text && typeof parseItemRange === "function" ? parseItemRange(text) : null;
+    const junk = !!(text && want === null);
+    const none = !!(PLAYLIST_NONE && !text);
+    const count = want ? want.size : 0;
+    const url = ($("url") && $("url").value.trim()) || "";
+    const canStart = !!(url && PROBE_OK_URL === url && !junk && !none);
+    if (junk) {
+      say.textContent = t("fix the range");
+      say.classList.remove("set");
+      lamp.textContent = t("fix the range");
+      lamp.disabled = true;
+    } else if (none) {
+      say.textContent = t("pick items first");
+      say.classList.remove("set");
+      lamp.textContent = t("pick items first");
+      lamp.disabled = true;
+    } else if (text) {
+      const sel = count === 1 ? t("1 selected") : t("{n} selected", { n: count });
+      say.textContent = TAKE.preset
+        ? t("{pick} · {sel}", { pick: t(TAKE.label || "audio"), sel })
+        : sel;
+      say.classList.toggle("set", true);
+      lamp.textContent = t("START · {n} selected", { n: count });
+      lamp.disabled = !canStart;
+    } else {
+      const all = total === 1 ? t("1 item") : t("{n} items", { n: total });
+      say.textContent = TAKE.preset
+        ? t("{pick} · {sel}", { pick: t(TAKE.label || "audio"), sel: all })
+        : all;
+      say.classList.toggle("set", !!TAKE.preset);
+      lamp.textContent = total
+        ? t("START · {n} items", { n: total })
+        : t("START · playlist");
+      lamp.disabled = !canStart;
+    }
+  } else {
+    // v0.46.8: the transport take is a glance, not a sentence — "audio ·
+    // keep original" truncated to "audio · k…" on a phone; the START button
+    // already spells the full take, so the reading just says "audio"
+    say.textContent = armed
+      ? (TAKE.preset
+          ? (TAKE.label === "keep original" ? t("audio")
+             : t("audio · {label}", { label: t(TAKE.label) }))
+          : t(TAKE.label))
+      : t("best available");
+    say.classList.toggle("set", !!armed);
+    lamp.textContent = armed
+      ? t("START · {label}", { label: t(TAKE.label || "take") })
+      : t("START · best");
+  }
   // the armed pick stays lit wherever it lives (chips, format rows, audio) —
   // and ONLY the armed one: a commit spends the take and every light goes out
   document.querySelectorAll("[data-pick]").forEach((b) => {
@@ -2055,6 +2143,7 @@ function relabelUI() {
   renderWhere(CFG.downloadDir);
   renderTake();
   renderBatchRow();
+  renderBatchPresets();
   renderPlaylistState();
   renderOvCount();
   renderOvPresetInfo();
@@ -2099,6 +2188,9 @@ function relabelUI() {
     const dmsg = t("Unsaved changes · applies to new downloads");
     if ($("setMsg")) $("setMsg").textContent = dmsg;
     if ($("ytdlpMsg")) $("ytdlpMsg").textContent = dmsg;
+  }
+  if ($("settingsSearch") && $("settingsSearch").value.trim() && typeof filterSettings === "function") {
+    filterSettings();
   }
 }
 
@@ -2226,8 +2318,12 @@ function showProbeFailure(msg, detail, url) {
   $("qualityRow").classList.add("hidden");
   $("qualityBtns").replaceChildren();
   $("playlistRow").classList.add("hidden");
+  if ($("probeThumb")) { $("probeThumb").removeAttribute("src"); $("probeThumb").classList.add("hidden"); }
+  if ($("probeUploader")) { $("probeUploader").textContent = ""; $("probeUploader").classList.add("hidden"); }
+  setFormatsHead(false);
   PLAYLIST = null;
   PLAYLIST_NONE = false;
+  renderTake();
 }
 
 /* "No extractor for this page" is not a dead end on a host that has the in-app
@@ -2531,6 +2627,34 @@ function syncSubLangsWithProbe(info) {
  *  clipped at a chapter boundary instead of typing times from memory. */
 let CHAPTERS = [];   // the probe's chapters, for "split into one file each"
 
+function syncChapterChipState() {
+  const box = $("chapterChips");
+  if (!box) return;
+  const curStart = ($("ovClipStart") && $("ovClipStart").value.trim()) || "";
+  const curEnd = ($("ovClipEnd") && $("ovClipEnd").value.trim()) || "";
+  for (const chip of box.querySelectorAll("button.chip")) {
+    const on = !!(curStart && chip.dataset.start === curStart && chip.dataset.end === curEnd);
+    chip.setAttribute("aria-pressed", on ? "true" : "false");
+    chip.classList.toggle("picked", on);
+  }
+}
+
+function setFormatsHead(isPlaylist) {
+  const table = $("formats");
+  const ths = table ? table.querySelectorAll("thead th") : [];
+  if (!ths || ths.length < 3) return;
+  if (isPlaylist) {
+    ths[0].textContent = "#";
+    ths[1].textContent = t("Title");
+    ths[2].textContent = t("Duration");
+  } else {
+    ths[0].textContent = t("quality");
+    ths[1].textContent = t("format");
+    ths[2].textContent = t("size");
+  }
+  if (ths[3]) ths[3].textContent = "";
+}
+
 function renderChapterChips(info) {
   const box = $("chapterChips");
   box.replaceChildren();
@@ -2549,19 +2673,32 @@ function renderChapterChips(info) {
   for (const ch of chapters) {
     if (ch.start_time == null) continue;
     const start = clock(ch.start_time);
+    const end = ch.end_time != null ? clock(ch.end_time) : "";
     const chip = el("button", "chip", ch.title || start);
     chip.type = "button";
-    chip.title = ch.end_time != null
-      ? t("clip {start} → {end}", { start: start, end: clock(ch.end_time) })
+    chip.dataset.start = start;
+    chip.dataset.end = end;
+    chip.setAttribute("aria-pressed", "false");
+    chip.title = end
+      ? t("clip {start} → {end}", { start: start, end: end })
       : t("clip {start}", { start: start });
     chip.onclick = () => {
-      $("ovClipStart").value = start;
-      $("ovClipEnd").value = ch.end_time != null ? clock(ch.end_time) : "";
+      const lit = chip.getAttribute("aria-pressed") === "true";
+      if (lit) {
+        $("ovClipStart").value = "";
+        $("ovClipEnd").value = "";
+        toast(t("clip cleared"));
+      } else {
+        $("ovClipStart").value = start;
+        $("ovClipEnd").value = end;
+        toast(t("clip: {name}", { name: ch.title || start }));
+      }
+      syncChapterChipState();
       if (typeof renderOvCount === "function") renderOvCount();
-      toast(t("clip: {name}", { name: ch.title || start }));
     };
     box.append(chip);
   }
+  syncChapterChipState();
 }
 
 function renderProbe(url, info) {
@@ -2575,20 +2712,40 @@ function renderProbe(url, info) {
   $("probeCard").classList.remove("hidden");
   $("dlEmpty").classList.add("hidden");
   $("probeTitle").textContent = info.title || url;
+  const thumb = $("probeThumb");
+  if (thumb) {
+    const rawThumb = String(info.thumbnail || "").trim();
+    const safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+    thumb.onerror = () => { thumb.classList.add("hidden"); thumb.removeAttribute("src"); };
+    if (safeThumb) {
+      thumb.src = safeThumb;
+      thumb.classList.remove("hidden");
+    } else {
+      thumb.removeAttribute("src");
+      thumb.classList.add("hidden");
+    }
+  }
+  const extLabel = displayExtractor(info.extractor || "");
   // "0 min" is not a duration: round() alone said a 40-second clip was zero
   // minutes long (polish pass)
   const dur = info.duration
     ? " · " + (info.duration < 60
                ? t("<1 min")
                : t("{n} min", { n: Math.round(info.duration / 60) })) : "";
-  $("probeMeta").textContent = (info.extractor || "") + dur;
+  $("probeMeta").textContent = extLabel + dur;
+  const upl = $("probeUploader");
+  if (upl) {
+    const who = String(info.uploader || info.channel || "").trim();
+    upl.textContent = who;
+    upl.classList.toggle("hidden", !who);
+  }
   // the probe lands on the scope strip — source, formats, largest (v0.37.0)
   $("probeCard").dataset.livery = liveryOf(info.extractor || "");
   const scopeFmts = (info.formats || []).filter((f) => f.ext && f.format_id);
   const biggest = Math.max(0, ...scopeFmts.map(
     (f) => f.filesize || f.filesize_approx || 0));
   setScopes("live", {
-    src: String(info.extractor || (info.playlist ? "playlist" : "direct")).slice(0, 22),
+    src: String(extLabel || (info.playlist ? "playlist" : "direct")).slice(0, 22),
     fmt: info.playlist ? t("{n} items", { n: info.count || 0 })
                        : String(scopeFmts.length),
     size: biggest ? humanBytes(biggest) : "—",
@@ -2609,6 +2766,7 @@ function renderProbe(url, info) {
   renderSubsChips(info);
   syncSubLangsWithProbe(info);        // a pick this video lacks goes now
   renderChapterChips(info);
+  setFormatsHead(!!info.playlist);
 
   const tb = $("formats").querySelector("tbody");
   tb.innerHTML = "";
@@ -2620,7 +2778,7 @@ function renderProbe(url, info) {
     $("soundRow").classList.add("hidden");
     $("probeMeta").textContent =
       (info.count ? t("{n} videos", { n: info.count }) : t("playlist")) +
-      (info.extractor ? " · " + info.extractor : "");
+      (extLabel ? " · " + extLabel : "");
     const entries = info.entries || [];
     PLAYLIST = { count: info.count || entries.length, shown: entries.length };
     PLAYLIST_NONE = false;
@@ -2674,9 +2832,10 @@ function renderProbe(url, info) {
   PLAYLIST = null;
   PLAYLIST_NONE = false;
   QUALITY_EST = info.quality_estimates || {};
-  renderQualityRow(url, info.site_quality);
-  renderAudioLangRow(info);
   const usable = (info.formats || []).filter((f) => f.ext && f.format_id);
+  renderQualityRow(url, info.site_quality, usable);
+  renderAudioLangRow(info);
+  renderTake();
   // a video-only pick only makes sense to pair with audio when the site
   // actually publishes a separate audio stream (YouTube does, a plain .mp4 doesn't)
   const separateAudio = usable.some((f) => !hasVideo(f) && hasAudio(f));
@@ -2732,12 +2891,29 @@ function renderProbe(url, info) {
 /* ---------- jobs ---------- */
 /** One-click quality picks for the probed video: the engine owns the format
  *  expressions (see QUALITY_PRESETS) so every shell offers the same list. */
-function renderQualityRow(url, remembered) {
+function renderQualityRow(url, remembered, formats) {
   const row = $("qualityRow");
   const box = $("qualityBtns");
   if (!row || !box) return;
   box.innerHTML = "";
-  const list = OV.qualities || [];
+  const rawList = OV.qualities || [];
+  const srcFmts = Array.isArray(formats)
+    ? formats
+    : (LAST_PROBE && LAST_PROBE.info ? (LAST_PROBE.info.formats || []) : []);
+  const usableFmts = srcFmts.filter((f) => f && f.ext && f.format_id);
+  const heights = usableFmts
+    .filter(hasVideo)
+    .map((f) => Number(f.height) || 0)
+    .filter((h) => h > 0);
+  if (!rawList.length || usableFmts.length <= 1 || !heights.length) {
+    row.classList.add("hidden");
+    return;
+  }
+  const maxH = Math.max(...heights);
+  const list = rawList.filter((q) => {
+    const cap = parseInt(q.key, 10);
+    return Number.isNaN(cap) || cap <= maxH;
+  });
   if (!list.length) {
     row.classList.add("hidden");
     return;
@@ -2868,7 +3044,6 @@ function playlistFieldText() {
 function renderPlaylistState() {
   const label = $("plCount");
   const btn = $("playlistBtn");
-  if (!btn) return;
   const boxes = pickedBoxes();
   const shown = boxes.length;
   const total = (PLAYLIST && PLAYLIST.count) || shown;
@@ -2888,10 +3063,13 @@ function renderPlaylistState() {
          ? t("all {total} · first {shown} listed", { total: total, shown: shown })
          : t("all {total}", { total: total }));
   }
-  btn.disabled = Boolean(junk || none);
-  btn.textContent = junk ? t("fix the range")
-    : none ? t("pick items first")
-    : text ? t("Download {count} picked", { count: count }) : t("Download playlist");
+  if (btn) {
+    btn.disabled = Boolean(junk || none);
+    btn.textContent = junk ? t("fix the range")
+      : none ? t("pick items first")
+      : text ? t("Download {count} picked", { count: count }) : t("Download playlist");
+  }
+  renderTake();
 }
 
 function syncPlaylistPicks(fromUser = true) {
@@ -2941,6 +3119,8 @@ function pickAll(checked) {
   PLAYLIST_NONE = !checked && boxes.length > 0;
   renderPlaylistState();
 }
+
+let _SUPPRESS_QUEUE_TOAST = false;
 
 async function startJob(url, fmt, preset, playlist, triggerBtn) {
   if (playlist && PLAYLIST_NONE && !playlistFieldText()) {
@@ -3006,8 +3186,10 @@ async function startJob(url, fmt, preset, playlist, triggerBtn) {
     // (v0.21.1 audit: it used to stick to every job for the rest of the session)
     clearOv();
     PLAYLIST_NONE = false;
+    const toastOpts = _SUPPRESS_QUEUE_TOAST ? undefined
+      : { actions: [{ label: t("Show queue"), onClick: () => showTab("queue") }] };
     toast((playlist ? t("Playlist added to downloads")
-                    : t("Added to downloads")) + note, "info");
+                    : t("Added to downloads")) + note, "info", toastOpts);
     pollNow();
     return true;
   } catch (e) {
@@ -3057,7 +3239,13 @@ async function quickStart() {
     }
     if (PROBE_OK_URL !== url) return false;
   }
-  const ok = await startJob(url, null, null, null, btn);
+  _SUPPRESS_QUEUE_TOAST = true;
+  let ok = false;
+  try {
+    ok = await startJob(url, null, null, null, btn);
+  } finally {
+    _SUPPRESS_QUEUE_TOAST = false;
+  }
   if (ok) showTab("queue");
   return ok;
 }
@@ -3152,6 +3340,7 @@ function clearOv() {
   $("ovSaveRow").classList.add("hidden");
   $("ovSaveMsg").classList.add("hidden");
   $("ovSaveName").value = "";
+  syncChapterChipState();
   renderOvCount();
   renderOvPresetInfo();
   renderOvPresetActions();
@@ -3327,6 +3516,7 @@ function applyOvPreset() {
   if (patch.video_container) $("ovContainer").value = patch.video_container;
   if (patch.archive_ignore) $("ovArchive").value = "ignore";
   $("ovPreset").value = name;
+  syncChapterChipState();
   renderOvCount();
   renderOvPresetInfo();
   renderOvPresetActions();
@@ -3457,7 +3647,10 @@ function renderOvPresets() {
 }
 
 function initOverrides() {
-  $("ovApply").onclick = applyOvPreset;
+  $("ovPreset").onchange = () => {
+    if ($("ovPreset").value) applyOvPreset();
+    else { clearOv(); toast(t("cleared — using your settings")); }
+  };
   $("ovClear").onclick = () => { clearOv(); toast(t("cleared — using your settings")); };
   // the preset row grows the two actions it used to lack (v0.34.0): save
   // the block as a preset, and write the fields back into the applied one
@@ -3482,6 +3675,7 @@ function initOverrides() {
   $("ovClipClear").onclick = () => {
     $("ovClipStart").value = "";
     $("ovClipEnd").value = "";
+    syncChapterChipState();
     renderOvCount();
   };
   // the strip's clear button is the block's Clear; tapping its text brings
@@ -3509,6 +3703,10 @@ function initOverrides() {
                     "ovTitle", "ovArtist", "ovSplit"]) {
     $(id).addEventListener("input", renderOvCount);
     $(id).addEventListener("change", renderOvCount);
+  }
+  for (const id of ["ovClipStart", "ovClipEnd"]) {
+    $(id).addEventListener("input", syncChapterChipState);
+    $(id).addEventListener("change", syncChapterChipState);
   }
 }
 
@@ -5101,6 +5299,47 @@ function renderDiskBanner(disk, jobs) {
   banner.classList.remove("hidden");
 }
 
+let _TITLE_HAD_ACTIVE = false;
+let _TITLE_DONE_UNTIL = 0;
+let _TITLE_DONE_TIMER = null;
+
+/** Reflect active download count/progress in the browser tab title (non-Android). */
+function updateDocumentTitle(jobs) {
+  if (ANDROID()) return;
+  const base = t("suravidl");
+  const active = (jobs || []).filter((j) => ACTIVE.has(j.status));
+  if (active.length) {
+    _TITLE_HAD_ACTIVE = true;
+    _TITLE_DONE_UNTIL = 0;
+    if (_TITLE_DONE_TIMER) { clearTimeout(_TITLE_DONE_TIMER); _TITLE_DONE_TIMER = null; }
+    let sum = 0, counted = 0;
+    for (const j of active) {
+      if (j.progress && j.progress.total_bytes > 0) {
+        sum += progressPct(j);
+        counted += 1;
+      }
+    }
+    const pctStr = counted ? " " + Math.round(sum / counted) + "%" : "";
+    document.title = "(" + active.length + ")" + pctStr + " · " + base;
+    return;
+  }
+  if (_TITLE_HAD_ACTIVE) {
+    _TITLE_HAD_ACTIVE = false;
+    _TITLE_DONE_UNTIL = Date.now() + 8000;
+    document.title = "\u2713 " + t("Done") + " · " + base;
+    if (_TITLE_DONE_TIMER) clearTimeout(_TITLE_DONE_TIMER);
+    _TITLE_DONE_TIMER = setTimeout(() => {
+      _TITLE_DONE_UNTIL = 0;
+      _TITLE_DONE_TIMER = null;
+      if (!JOBS_ACTIVE_NOW && !ANDROID()) document.title = t("suravidl");
+    }, 8000);
+    return;
+  }
+  document.title = _TITLE_DONE_UNTIL > Date.now()
+    ? "\u2713 " + t("Done") + " · " + base
+    : base;
+}
+
 async function refreshJobs() {
   if (document.hidden) return;   // a hidden page keeps its last snapshot;
   // the visibilitychange below re-syncs the moment it is looked at again
@@ -5119,6 +5358,7 @@ async function refreshJobs() {
     LAST_DISK = (health && health.disk) || null;
     renderDiskBanner(LAST_DISK, jobs);
     JOBS_ACTIVE_NOW = jobs.some((j) => ACTIVE.has(j.status));
+    updateDocumentTitle(jobs);
     renderQueueBadge(jobs);
     renderQueueActions(jobs);
     const box = $("jobs");
@@ -5993,6 +6233,8 @@ const FAQ = [
    "Settings → General checks for a new release and installs it — Check now, then Get it. The check runs a few seconds after every launch; on Linux, it opens the release page instead. The browser extension updates itself through the Chrome Web Store or Mozilla Add-ons once the new version clears review."],
   ["The window appears before the app is ready — is that normal?",
    "Yes: the window opens straight away while the engine starts behind it, so a second of the app's name on your theme background is expected (on a Mac, the app also no longer unpacks itself on every launch). If the engine ever fails to start, the window shows the reason instead of sitting blank."],
+  ["Keyboard shortcuts",
+   "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; Esc closes any dialog."],
 ];
 
 function buildFaqList() {
@@ -6721,6 +6963,7 @@ async function loadSettings() {
     $("setLang").value = s.language === "id" ? "id" : "en";
     renderWhere(s.download_dir);
     renderDefaultPreset();
+    renderBatchPresets();
     markSwatches(CURRENT);
     markSettingsDirty(false);   // the form now mirrors the server
     renderTemplatePreview();
@@ -6771,7 +7014,13 @@ function syncStabTabs() {
   if (ps) ps.dataset.stab = name;
 }
 document.querySelectorAll("#settingsTabs .stab").forEach((b) => {
-  b.onclick = () => showSettingsTab(b.dataset.stab);
+  b.onclick = () => {
+    if ($("settingsSearch") && $("settingsSearch").value.trim()) {
+      $("settingsSearch").value = "";
+      filterSettings();
+    }
+    showSettingsTab(b.dataset.stab);
+  };
   b.addEventListener("keydown", (e) => {
     const tabs = [...document.querySelectorAll("#settingsTabs .stab")]
       .filter((t) => !t.classList.contains("hidden"));
@@ -6896,8 +7145,15 @@ function syncStartState() {
   // download it would only fail. Editing the box brings them back.
   const refused = !empty && PROBE_FAILED_URL === url;
   const unread = !empty && !refused && PROBE_OK_URL !== url;
+  let plBlocked = false;
+  if (typeof playlistMode === "function" && playlistMode()) {
+    const text = typeof playlistFieldText === "function" ? playlistFieldText() : "";
+    const want = text && typeof parseItemRange === "function" ? parseItemRange(text) : null;
+    plBlocked = !!(text && want === null) || !!(PLAYLIST_NONE && !text);
+  }
   const dead = empty || refused || unread;
   $("bestBtn").disabled = dead;
+  if (plBlocked) $("bestBtn").disabled = true;
   if ($("quickBtn")) $("quickBtn").disabled = empty || refused;
   const refusedWhy = window.AndroidHost
     ? t("this link cannot be read here — open it in the browser, press play, then Scan")
@@ -6925,6 +7181,7 @@ $("url").addEventListener("input", () => {
   PROBE_FAILED_URL = "";       // a new link is an unknown link
   PROBE_OK_URL = "";           // …and an unread one
   syncStartState();
+  syncUrlActions();
 });
 syncStartState();
 // moved off initFolderSheet (v0.44.x audit): a download-deck control must not
@@ -7039,6 +7296,7 @@ async function loadPresets() {
     PRESETS_ERROR = (e && e.message) || "no answer";
   }
   renderOvPresets();
+  renderBatchPresets();
   renderPresetList();
   renderOvPresetInfo();
   renderOvPresetActions();
@@ -7085,6 +7343,7 @@ function renderDefaultPreset() {
       const s = await api("/settings", {
         method: "POST", body: JSON.stringify({ default_preset: name }) });
       if (SETTINGS_SNAPSHOT) SETTINGS_SNAPSHOT.default_preset = s.default_preset;
+      renderBatchPresets();
       toast(name
         ? t("default preset: “{name}” rides every new download", { name: name })
         : t("default preset cleared — downloads use just your settings"));
@@ -7691,7 +7950,7 @@ $("setRawEnabled").onchange = (e) => renderRawAccess(e.target.checked);
   const panel = $("panel-settings");
   if (panel) {
     const DIRTY_IGNORE = new Set(["setLang", "defaultPreset", "setConc",
-                                  "presetName", "archiveEntry"]);
+                                  "presetName", "archiveEntry", "settingsSearch"]);
     for (const ev of ["input", "change"]) {
       panel.addEventListener(ev, (e) => {
         const id = e.target && e.target.id;
@@ -8029,6 +8288,9 @@ maybeShowWhatsNew();
 initPlayer();
 initFolderSheet();
 initBatch();
+initUrlActions();
+initSettingsSearch();
+initShortcuts();
 initArchive();
 wireQueueFilters();
 /* Start on Download — a quit and reopen is a fresh start, not a return to
@@ -8409,9 +8671,370 @@ function pastedTokens() {
   return text ? text.split(/\s+/) : [];
 }
 
+function extractUrlsFromText(text) {
+  const s = String(text || "").trim();
+  if (!s) return [];
+  return s.split(/\s+/).filter((tok) =>
+    /^(https?|ftp|magnet):/i.test(tok) || BARE_HOST.test(tok));
+}
+
 function pastedUrls() {
-  return pastedTokens().filter((s) =>
-    /^(https?|ftp|magnet):/i.test(s) || BARE_HOST.test(s));
+  return extractUrlsFromText(pastedTokens().join(" "));
+}
+
+/** Explicit Batch preset selector — completely isolated from Link's #ovBlock. */
+function renderBatchPresets() {
+  const sel = $("batchPreset");
+  const badge = $("batchDefaultBadge");
+  const defName = (SETTINGS_SNAPSHOT && SETTINGS_SNAPSHOT.default_preset) || "";
+  if (badge) {
+    if (defName) {
+      badge.textContent = t("Default preset: {name}", { name: defName });
+      badge.classList.remove("hidden");
+    } else {
+      badge.textContent = "";
+      badge.classList.add("hidden");
+    }
+  }
+  if (!sel) return;
+  const keep = sel.value || "";
+  sel.innerHTML = "";
+  const useDef = el("option", "", t("Use my settings"));
+  useDef.value = "";
+  sel.append(useDef);
+  const groups = [[true, t("built-in")], [false, t("saved")]];
+  for (const [builtin, label] of groups) {
+    const items = (PRESETS || []).filter((p) => !!p.builtin === builtin);
+    if (!items.length) continue;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const p of items) {
+      const o = el("option", "", p.name +
+        (p.description ? " — " + p.description : ""));
+      o.value = p.name;
+      group.append(o);
+    }
+    sel.append(group);
+  }
+  sel.value = (keep && Array.from(sel.options).some((o) => o.value === keep)) ? keep : "";
+}
+
+/** Build the batch job payload without inheriting Link-only overrides. */
+function buildBatchPayload(urls) {
+  const body = { urls };
+  const preset = ($("batchPreset") && $("batchPreset").value) || "";
+  if (preset) body.preset = preset;
+  return body;
+}
+
+/* ---------- UX2-04: inline Clear/Paste + window drag-and-drop ---------- */
+function syncUrlActions() {
+  const inp = $("url");
+  const pasteBtn = $("urlPasteBtn");
+  const clearBtn = $("urlClearBtn");
+  if (!inp) return;
+  const has = !!inp.value.trim();
+  if (pasteBtn) pasteBtn.classList.toggle("hidden", has);
+  if (clearBtn) clearBtn.classList.toggle("hidden", !has);
+}
+
+function resetUrlEntry() {
+  const inp = $("url");
+  if (inp) inp.value = "";
+  PROBE_FAILED_URL = "";
+  PROBE_OK_URL = "";
+  PROBE_LIVE = false;
+  PROBE_URL = "";
+  LAST_PROBE = null;
+  LAST_FAIL = null;
+  CHAPTERS = [];
+  PLAYLIST = null;
+  PLAYLIST_NONE = false;
+  if ($("ovSplit")) $("ovSplit").checked = false;
+  if ($("ovSplitField")) $("ovSplitField").hidden = true;
+  if ($("probeCard")) $("probeCard").classList.add("hidden");
+  if ($("browserOffer")) $("browserOffer").classList.add("hidden");
+  if ($("extOffer")) $("extOffer").classList.add("hidden");
+  if ($("probeSay")) { $("probeSay").classList.add("hidden"); $("probeSay").textContent = ""; }
+  if ($("probeDetails")) $("probeDetails").classList.add("hidden");
+  if ($("probeMsg")) { $("probeMsg").textContent = ""; $("probeMsg").className = "msg muted"; }
+  if ($("probeThumb")) { $("probeThumb").removeAttribute("src"); $("probeThumb").classList.add("hidden"); }
+  if ($("probeUploader")) { $("probeUploader").textContent = ""; $("probeUploader").classList.add("hidden"); }
+  if ($("qualityRow")) $("qualityRow").classList.add("hidden");
+  if ($("qualityBtns")) $("qualityBtns").replaceChildren();
+  if ($("playlistRow")) $("playlistRow").classList.add("hidden");
+  const emptyCard = $("dlEmpty");
+  if (emptyCard) emptyCard.classList.remove("hidden");
+  setFormatsHead(false);
+  setScopes("off", { say: "feed the deck a link — the probe fills these" });
+  renderMultiHint();
+  syncStartState();
+  renderTake();
+  syncUrlActions();
+  if (inp) inp.focus();
+}
+
+function openBatchWithUrls(urlsText) {
+  if ($("batchUrls")) $("batchUrls").value = urlsText;
+  showTab("download");
+  renderBatchRow();
+  renderBatchPresets();
+  showSub("batch");
+  if ($("batchUrls")) $("batchUrls").focus();
+}
+
+function isUrlDrag(dt) {
+  if (!dt || !dt.types) return false;
+  const types = Array.from(dt.types);
+  const hasText = types.includes("text/uri-list") || types.includes("text/plain");
+  return hasText;
+}
+
+function initUrlActions() {
+  syncUrlActions();
+  const clearBtn = $("urlClearBtn");
+  if (clearBtn) clearBtn.onclick = resetUrlEntry;
+  const pasteBtn = $("urlPasteBtn");
+  if (pasteBtn) {
+    pasteBtn.onclick = async () => {
+      if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+        toast(t("clipboard unavailable — press Ctrl/Cmd+V in the box"), "info");
+        if ($("url")) $("url").focus();
+        return;
+      }
+      try {
+        const text = String(await navigator.clipboard.readText() || "").trim();
+        if (!text) {
+          if ($("url")) $("url").focus();
+          return;
+        }
+        const urls = extractUrlsFromText(text);
+        if (urls.length >= 2) {
+          openBatchWithUrls(urls.join("\n"));
+          return;
+        }
+        if ($("url")) {
+          $("url").value = urls.length === 1 ? urls[0] : text;
+          PROBE_FAILED_URL = "";
+          PROBE_OK_URL = "";
+          syncUrlActions();
+          renderMultiHint();
+          syncStartState();
+          $("url").focus();
+        }
+        if (urls.length === 1) doProbe();
+      } catch (_) {
+        toast(t("clipboard unavailable — press Ctrl/Cmd+V in the box"), "info");
+        if ($("url")) $("url").focus();
+      }
+    };
+  }
+  let dragDepth = 0;
+  const card = document.querySelector(".paste-card");
+  const hint = $("dropHint");
+  const hideDrop = () => {
+    dragDepth = 0;
+    if (card) card.classList.remove("drop-active");
+    if (hint) { hint.classList.add("hidden"); hint.textContent = ""; }
+  };
+  window.addEventListener("dragenter", (e) => {
+    if (!isUrlDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    if (card) card.classList.add("drop-active");
+    if (hint) {
+      hint.textContent = t("Drop link to probe — or multiple links for Batch");
+      hint.classList.remove("hidden");
+    }
+  });
+  window.addEventListener("dragover", (e) => {
+    if (!isUrlDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = "copy"; } catch (_) { /* read-only */ }
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!isUrlDrag(e.dataTransfer)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) hideDrop();
+  });
+  window.addEventListener("drop", (e) => {
+    const dt = e.dataTransfer;
+    hideDrop();
+    if (!isUrlDrag(dt)) return;
+    const uriList = String(dt.getData("text/uri-list") || "")
+      .split(/\r?\n/)
+      .filter((l) => l.trim() && !l.trim().startsWith("#"))
+      .join("\n");
+    const raw = uriList || String(dt.getData("text/plain") || "");
+    const urls = extractUrlsFromText(raw);
+    if (!urls.length) return;
+    e.preventDefault();
+    if (urls.length >= 2) {
+      openBatchWithUrls(urls.join("\n"));
+    } else {
+      showTab("download");
+      showSub("link");
+      if ($("url")) {
+        $("url").value = urls[0];
+        PROBE_FAILED_URL = "";
+        PROBE_OK_URL = "";
+        syncUrlActions();
+        renderMultiHint();
+        syncStartState();
+      }
+      doProbe();
+    }
+  });
+}
+
+/* ---------- UX2-08: desktop keyboard shortcuts ---------- */
+function handleAppShortcut(e) {
+  if (!e || TOUR_ON) return false;
+  const openOverlay = document.querySelector(".overlay:not(.hidden)");
+  if (openOverlay) return false;
+  const key = String(e.key || "");
+  const tab = (document.body && document.body.dataset && document.body.dataset.tab) || "download";
+  // Ctrl/Cmd+S saves Settings / yt-dlp when active and dirty
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && key.toLowerCase() === "s") {
+    if ((tab === "settings" || tab === "ytdlp") && SETTINGS_DIRTY) {
+      e.preventDefault();
+      const saveBtn = tab === "ytdlp" ? $("ytdlpSave") : $("setSave");
+      if (saveBtn) saveBtn.click();
+      return true;
+    }
+    return false;
+  }
+  const tgt = e.target;
+  const tag = (tgt && tgt.tagName) ? tgt.tagName.toUpperCase() : "";
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+                 !!(tgt && tgt.isContentEditable);
+  if (typing) return false;
+  // Alt+1..4 switches Download / Queue / Settings / yt-dlp
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^[1-4]$/.test(key)) {
+    const idx = Number(key) - 1;
+    if (TABS[idx]) {
+      e.preventDefault();
+      showTab(TABS[idx]);
+      return true;
+    }
+  }
+  // / focuses the current tab's primary link or search input
+  if (key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    let target = null;
+    if (tab === "download") {
+      target = SUBTAB === "batch" ? $("batchUrls")
+        : SUBTAB === "follows" ? $("followUrl")
+        : $("url");
+    } else if (tab === "queue") {
+      target = $("queueSearch");
+    } else if (tab === "settings") {
+      target = $("settingsSearch");
+    } else if (tab === "ytdlp") {
+      target = $("optionsSearch");
+    }
+    if (target) {
+      e.preventDefault();
+      target.focus();
+      return true;
+    }
+  }
+  return false;
+}
+
+function initShortcuts() {
+  document.addEventListener("keydown", handleAppShortcut);
+}
+
+/* ---------- UX2-09: cross-section Settings search ---------- */
+function filterSettings() {
+  const input = $("settingsSearch");
+  const wrap = $("subwrap");
+  const tabsBar = $("settingsTabs");
+  const empty = $("settingsSearchEmpty");
+  if (!input || !wrap) return;
+  const q = input.value.trim().toLowerCase();
+  const panels = Array.from(wrap.querySelectorAll(".spanel"));
+  if (!q) {
+    wrap.classList.remove("is-searching");
+    if (tabsBar) tabsBar.classList.remove("is-searching");
+    if (empty) empty.classList.add("hidden");
+    for (const p of panels) {
+      p.classList.remove("search-has-match", "search-no-match");
+      for (const f of p.querySelectorAll(":scope > .field")) {
+        f.classList.remove("search-match", "search-miss");
+        const tag = f.querySelector(":scope > .search-tag");
+        if (tag) tag.remove();
+      }
+    }
+    const activeTab = document.querySelector("#settingsTabs .stab.active");
+    showSettingsTab(activeTab ? activeTab.dataset.stab : "general");
+    return;
+  }
+  wrap.classList.add("is-searching");
+  if (tabsBar) tabsBar.classList.add("is-searching");
+  let totalMatches = 0;
+  for (const p of panels) {
+    const stabName = p.id.replace(/^spanel-/, "");
+    const stabBtn = document.querySelector(`#settingsTabs .stab[data-stab="${stabName}"]`);
+    if (stabBtn && stabBtn.classList.contains("hidden")) {
+      p.classList.add("hidden", "search-no-match");
+      p.classList.remove("search-has-match");
+      continue;
+    }
+    const sectionLabel = stabBtn ? stabBtn.textContent.trim() : stabName;
+    let panelMatches = 0;
+    for (const f of p.querySelectorAll(":scope > .field")) {
+      if (f.classList.contains("hidden")) {
+        f.classList.remove("search-match");
+        const old = f.querySelector(":scope > .search-tag");
+        if (old) old.remove();
+        continue;
+      }
+      const bits = [f.textContent || ""];
+      for (const ctrl of f.querySelectorAll("input, select, textarea")) {
+        if (ctrl.placeholder) bits.push(ctrl.placeholder);
+        if (ctrl.getAttribute("aria-label")) bits.push(ctrl.getAttribute("aria-label"));
+        if (ctrl.title) bits.push(ctrl.title);
+      }
+      const hay = bits.join(" ").toLowerCase();
+      const hit = hay.includes(q);
+      let tag = f.querySelector(":scope > .search-tag");
+      if (hit) {
+        if (!tag) {
+          tag = el("span", "chip search-tag", sectionLabel);
+          f.insertBefore(tag, f.firstChild);
+        } else if (tag.textContent !== sectionLabel) {
+          tag.textContent = sectionLabel;
+        }
+        f.classList.add("search-match");
+        f.classList.remove("search-miss");
+        panelMatches += 1;
+        totalMatches += 1;
+      } else {
+        if (tag) tag.remove();
+        f.classList.remove("search-match");
+        f.classList.add("search-miss");
+      }
+    }
+    p.classList.toggle("hidden", panelMatches === 0);
+    p.classList.toggle("search-has-match", panelMatches > 0);
+    p.classList.toggle("search-no-match", panelMatches === 0);
+  }
+  if (empty) empty.classList.toggle("hidden", totalMatches > 0);
+}
+
+function initSettingsSearch() {
+  const input = $("settingsSearch");
+  if (!input) return;
+  input.addEventListener("input", filterSettings);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && input.value.trim()) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = "";
+      filterSettings();
+    }
+  });
 }
 
 function renderBatchRow() {
@@ -8480,12 +9103,15 @@ function initBatch() {
       const carry = $("url").value.trim();
       if (carry && $("batchUrls")) $("batchUrls").value = carry;
       $("url").value = "";
+      syncUrlActions();
       renderMultiHint();
       renderBatchRow();
+      renderBatchPresets();
       showSub("batch");
       if ($("batchUrls")) $("batchUrls").focus();
     };
   }
+  renderBatchPresets();
   // NO eager renderBatchRow() here: it reads BULK, and BULK's `let` runs
   // later in the file — calling at load dies in TDZ and takes the whole
   // script (and the sub-nav) with it. The row paints on input, and when
@@ -8499,25 +9125,22 @@ function initBatch() {
       ? BULK.filter((x) => x.ticked).map((x) => x.url)
       : pastedUrls();
     if (!urls.length) return;
-    const body = { urls };
-    if (OV.preset) body.preset = OV.preset;
-    const overrides = readOv();
-    if (overrides) body.overrides = overrides;
+    const body = buildBatchPayload(urls);
     $("batchBtn").classList.add("busy");
     try {
       const r = await api("/jobs/batch",
         { method: "POST", body: JSON.stringify(body) });
       if ($("batchUrls")) $("batchUrls").value = "";
       renderBatchRow();
-      clearOv();
       clearBulkPreview();
       const n = (r.jobs || []).length;
       const skipped = r.skipped || [];
+      const qOpts = { actions: [{ label: t("Show queue"), onClick: () => showTab("queue") }] };
       if (skipped.length) {
         toast(t("{n} queued · {k} skipped: {err}",
-                { n: n, k: skipped.length, err: skipped[0].error }), "bad");
+                { n: n, k: skipped.length, err: skipped[0].error }), "bad", qOpts);
       } else {
-        toast(t("{n} links queued", { n: n }), "info");
+        toast(t("{n} links queued", { n: n }), "info", qOpts);
       }
       refreshJobs();
     } catch (e) {
@@ -8555,6 +9178,7 @@ function showSub(name, opts) {
   if (!(opts && opts.keepScroll)) scrollTo({ top: 0, behavior: "instant" });
   if (SUBTAB === "follows") renderFollows();
   if (SUBTAB === "batch") renderBatchRow();
+  if (SUBTAB === "batch") renderBatchPresets();
 }
 
 function renderMultiHint() {
@@ -8616,6 +9240,7 @@ function bulkRow(it) {
   row.onclick = (e) => {
     if (e.target === box) return;
     $("url").value = it.url;
+    syncUrlActions();
     renderMultiHint();
     renderBatchRow();
     showSub("link");      // the probe lands in the Link room (v0.46.5)
