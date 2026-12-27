@@ -52,9 +52,11 @@ The extension talks only to the engine on your own machine (127.0.0.1 by default
 - **Graphics**
   - Store icon: `icons/icon128.png` (already 128×128).
   - Screenshots: 1–5 at **1280×800** (or 640×400), PNG/JPEG. Ready to upload:
-    `docs/cws/1-streams.png`, `docs/cws/2-single.png`, `docs/cws/3-engine.png`. Suggested
-    frames: (a) popup with a detected stream list, (b) the fetched
-    qualities for one stream, (c) options page with the token field.
+    `docs/cws/1-streams.png`, `docs/cws/2-single.png`, `docs/cws/3-engine.png`. Frames:
+    (a) popup with a detected multi-stream list (master row detail line, Choose quality /
+    Quick download), (b) single-video popup with collapsed master quality summary and both
+    action doors, (c) Options page with Engine URL, masked API token, Language selector,
+    and connected engine status.
   - Optional small promo tile: 440×280.
 
 ## 3. Privacy practices (this is where item reviews die)

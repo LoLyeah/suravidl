@@ -2080,6 +2080,8 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
     ver: mkNode("span"),
   };
   const openedTabs = [];
+  let focusOk = true;
+  let focusCalls = 0;
   const savedDoc = globalThis.document;
   const savedBrowser = globalThis.browser;
   const savedChrome = globalThis.chrome;
@@ -2089,6 +2091,10 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
       getManifest: () => ({ version: "0.5.36" }),
       openOptionsPage: () => {},
       sendMessage: async (msg) => {
+        if (msg.type === "focusApp") {
+          focusCalls += 1;
+          return { ok: focusOk };
+        }
         if (msg.type === "engineState") {
           return { ok: true, hasToken: true, api: 2, version: "0.50.4", url: "http://127.0.0.1:8787/" };
         }
@@ -2130,12 +2136,26 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
     ok(nodeMap.engine.disabled === false && nodeMap.engine.title === "Open suravidl" &&
        nodeMap.engine.getAttribute("aria-label") === "suravidl engine ready — Open suravidl",
        "UX2-01: ready engine pill is enabled with Open suravidl tooltip and accessible aria-label");
-    nodeMap.engine.onclick();
-    ok(openedTabs.length === 1 && openedTabs[0] === "http://127.0.0.1:8787",
-       "UX2-01: clicking ready engine pill opens ENGINE_BASE via tabs.create");
-    rows[0].onclick();
-    ok(openedTabs.length === 2 && openedTabs[1] === "http://127.0.0.1:8787",
-       "EXT-06: clicking a failed recent row opens ENGINE_BASE");
+    focusOk = true;
+    await nodeMap.engine.onclick();
+    await settle();
+    ok(focusCalls === 1 && openedTabs.length === 0,
+       "UX2-01/EXT-15: focusApp ok focuses desktop app without opening a new tab");
+    focusOk = false;
+    await nodeMap.engine.onclick();
+    await settle();
+    ok(focusCalls === 2 && openedTabs.length === 1 && openedTabs[0] === "http://127.0.0.1:8787",
+       "UX2-01/EXT-15: focusApp failure (501/offline) falls back to tabs.create");
+    focusOk = true;
+    await rows[0].onclick();
+    await settle();
+    ok(focusCalls === 3 && openedTabs.length === 1,
+       "EXT-06/15: clicking a failed recent row tries focusApp first");
+    focusOk = false;
+    await rows[0].onclick();
+    await settle();
+    ok(focusCalls === 4 && openedTabs.length === 2 && openedTabs[1] === "http://127.0.0.1:8787",
+       "EXT-06/15: clicking a failed recent row falls back to tabs.create");
   } finally {
     globalThis.document = savedDoc;
     globalThis.browser = savedBrowser;
@@ -2844,6 +2864,361 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
     ok(rescanReply && rescanReply.ok === true, "EXT-14: pagefind answers {type:'rescan'}");
     ok(pfSent.filter((m) => m.type === "pageMse").length === 2,
        "EXT-13/14: rescan after SPA URL change resets mseSaid and re-reports MSE");
+  }
+}
+
+// — Remaining extras: Stretch A (extLang + app sync), Stretch B/EXT-15 (focusApp),
+//   EXT-18 (neutral page-door hint + JS-fed primary CTA), EXT-19 (honest badge +
+//   pine/cream color), EXT-20 (non-web tab calm copy) —
+{
+  const popupHtml = readFileSync(join(here, "popup.html"), "utf8");
+  const optsHtml = readFileSync(join(here, "options.html"), "utf8");
+  const optsJs = readFileSync(join(here, "options.js"), "utf8");
+
+  // EXT-18 static copy checks
+  ok(!/friends-only or unlisted/i.test(popupHtml) &&
+     popupHtml.includes("The app fetches this page directly — it uses your cookies if the page needs them."),
+     "EXT-18: popup.html uses neutral page-door hint");
+  ok(optsHtml.includes('<select id="extLang">') &&
+     optsHtml.includes('value="auto"') && optsHtml.includes('value="en"') &&
+     optsHtml.includes('value="id"') && optsHtml.includes("Follow the app"),
+     "Stretch A: options.html includes Language selector (Follow the app / English / Bahasa Indonesia)");
+
+  // EXT-19: honest deduplicated badge count + brand colors + safe feature detection
+  // Stretch A/B: background appLanguage, focusApp, sendHandoff best-effort focus, menu rebuild
+  {
+    const exStore = { engineToken: "tok", engineUrl: "http://127.0.0.1:8787", extLang: "auto" };
+    const exBadges = [];
+    const exBgCalls = [];
+    const exFgCalls = [];
+    const exMenus = [];
+    const exStorageListeners = [];
+    const exListeners = { beforeRequest: [], headersReceived: [], onMsg: null };
+    const exMenuClicks = [];
+    let exSettingsLang = "id";
+    let exFocusStatus = 200;
+    let exFocusHits = 0;
+    const saved = {
+      chrome: globalThis.chrome,
+      browser: globalThis.browser,
+      fetch: globalThis.fetch,
+      navigator: globalThis.navigator,
+    };
+    setNavigator({ language: "en-US" });
+    globalThis.browser = undefined;
+    globalThis.chrome = {
+      action: {
+        setBadgeText: (arg) => exBadges.push(arg),
+        setBadgeBackgroundColor: (arg) => exBgCalls.push(arg),
+        setBadgeTextColor: (arg) => exFgCalls.push(arg),
+      },
+      contextMenus: {
+        removeAll: (cb) => { if (cb) cb(); },
+        create: (p, cb) => { exMenus.push(p); if (cb) cb(); },
+        onClicked: { addListener: (fn) => exMenuClicks.push(fn) },
+      },
+      storage: {
+        local: {
+          get: (d, cb) => {
+            const out = { ...d };
+            for (const k of Object.keys(d)) if (k in exStore) out[k] = exStore[k];
+            if (cb) { Promise.resolve().then(() => cb(out)); return undefined; }
+            return Promise.resolve(out);
+          },
+          set: (o, cb) => {
+            Object.assign(exStore, JSON.parse(JSON.stringify(o)));
+            if (cb) Promise.resolve().then(cb);
+          },
+        },
+        onChanged: { addListener: (fn) => exStorageListeners.push(fn) },
+      },
+      webRequest: {
+        OnBeforeSendHeadersOptions: {},
+        onBeforeRequest: { addListener: (fn) => exListeners.beforeRequest.push(fn) },
+        onBeforeSendHeaders: { addListener() {} },
+        onHeadersReceived: { addListener: (fn) => exListeners.headersReceived.push(fn) },
+        onBeforeRedirect: { addListener() {} },
+      },
+      tabs: {
+        onUpdated: { addListener() {} },
+        onRemoved: { addListener() {} },
+      },
+      runtime: {
+        onMessage: { addListener: (fn) => { exListeners.onMsg = fn; } },
+        getManifest: () => ({ version: "0.5.36" }),
+      },
+    };
+    globalThis.fetch = async (url, opts = {}) => {
+      if (url.endsWith("/health")) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, version: "0.51.0", api: 2 }) };
+      }
+      if (url.endsWith("/settings")) {
+        return { ok: true, status: 200, json: async () => ({ language: exSettingsLang }) };
+      }
+      if (url.endsWith("/app/focus")) {
+        exFocusHits += 1;
+        if (exFocusStatus === "throw") throw new Error("ECONNREFUSED");
+        return { ok: exFocusStatus >= 200 && exFocusStatus < 300, status: exFocusStatus, json: async () => ({ ok: true }) };
+      }
+      if (url.endsWith("/handoff")) {
+        return { ok: true, status: 200, json: async () => ({ id: "h1" }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    try {
+      new Function(src)();
+      await settle();
+      await settle();
+      // Context menu auto-sync updated title from EN browser default to app's ID
+      ok(exMenus[exMenus.length - 1] && exMenus[exMenus.length - 1].title === "Unduh dengan suravidl",
+         "Stretch A: background menu syncs title to app /settings language (id)");
+      // Switching extLang to explicit 'en' rebuilds menu without duplicating listener
+      exStore.extLang = "en";
+      exStorageListeners[0]({ extLang: { newValue: "en" } }, "local");
+      await settle();
+      await settle();
+      ok(exMenus[exMenus.length - 1].title === "Download with suravidl" && exMenuClicks.length === 1,
+         "Stretch A: extLang change updates context menu title without duplicate listeners");
+
+      // appLanguage message
+      exSettingsLang = "id";
+      const al = await new Promise((r) => exListeners.onMsg({ type: "appLanguage" }, {}, r));
+      ok(al && al.ok && al.lang === "id", "Stretch A: appLanguage returns app settings language");
+
+      // focusApp: 200 -> ok:true, 501 -> ok:false, network error -> ok:false (never throws)
+      exFocusStatus = 200;
+      const fOk = await new Promise((r) => exListeners.onMsg({ type: "focusApp" }, {}, r));
+      ok(fOk && fOk.ok === true, "EXT-15: focusApp returns {ok:true} on 2xx");
+      exFocusStatus = 501;
+      const f501 = await new Promise((r) => exListeners.onMsg({ type: "focusApp" }, {}, r));
+      ok(f501 && f501.ok === false, "EXT-15: focusApp returns {ok:false} on 501 headless");
+      exFocusStatus = "throw";
+      const fErr = await new Promise((r) => exListeners.onMsg({ type: "focusApp" }, {}, r));
+      ok(fErr && fErr.ok === false, "EXT-15: focusApp returns {ok:false} on unreachable without throwing");
+
+      // sendHandoff triggers best-effort POST /app/focus and ignores 501
+      const beforeFocus = exFocusHits;
+      exFocusStatus = 501;
+      const ho = await new Promise((r) => exListeners.onMsg(
+        { type: "sendHandoff", url: "https://cdn/v.mp4", urls: [], tabUrl: "https://video.example/", tabId: 1 },
+        {}, r));
+      await settle();
+      ok(ho && ho.ok === true && exFocusHits === beforeFocus + 1,
+         "EXT-15: sendHandoff fires best-effort /app/focus and ignores 501");
+
+      // EXT-19: single HLS master + variants + audio + segments + init counts as 1
+      exBadges.length = 0;
+      const emitReq = (tabId, url) => exListeners.beforeRequest[0]({ tabId, type: "xmlhttprequest", url });
+      emitReq(91, "https://hls.example/show/master.m3u8");
+      emitReq(91, "https://hls.example/show/1080p.m3u8");
+      emitReq(91, "https://hls.example/show/720p.m3u8");
+      emitReq(91, "https://hls.example/show/480p.m3u8");
+      emitReq(91, "https://hls.example/audio/eng.m3u8");
+      emitReq(91, "https://hls.example/show/seg-1.ts");
+      emitReq(91, "https://hls.example/show/seg-2.ts");
+      emitReq(91, "https://hls.example/vid/avc1/abcdefghijklm.mp4");
+      await settle();
+      const b91 = exBadges.filter((b) => b.tabId === 91).pop();
+      ok(b91 && b91.text === "1",
+         "EXT-19: single HLS master + variants + audio + segments + init badges '1' (got " + (b91 && b91.text) + ")");
+      ok(exBgCalls.length >= 1 && exBgCalls[0].color === "#14493C",
+         "EXT-19: badge background color uses pine #14493C");
+      ok(exFgCalls.length >= 1 && exFgCalls[0].color === "#F2E9D8",
+         "EXT-19: badge text color uses cream #F2E9D8");
+
+      // Two separate videos badge as '2'
+      emitReq(92, "https://a.example/one/master.m3u8");
+      emitReq(92, "https://b.example/two/master.m3u8");
+      await settle();
+      const b92 = exBadges.filter((b) => b.tabId === 92).pop();
+      ok(b92 && b92.text === "2",
+         "EXT-19: two separate videos badge '2' (got " + (b92 && b92.text) + ")");
+    } finally {
+      globalThis.chrome = saved.chrome;
+      globalThis.browser = saved.browser;
+      globalThis.fetch = saved.fetch;
+      setNavigator(saved.navigator);
+    }
+  }
+
+  // Stretch A: Options extLang persists on change, applies immediately, Save does not wipe it
+  {
+    const oStore = { engineUrl: "http://127.0.0.1:8787", engineToken: "tok", extLang: "auto" };
+    const saved = {
+      document: globalThis.document,
+      browser: globalThis.browser,
+      chrome: globalThis.chrome,
+      fetch: globalThis.fetch,
+      navigator: globalThis.navigator,
+    };
+    const mk = (extra = {}) => ({
+      value: "", textContent: "", className: "", hidden: false, type: "text",
+      dataset: {}, attrs: {}, onclick: null, onchange: null, onsubmit: null,
+      addEventListener() {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      ...extra,
+    });
+    const langLabel = mk({ dataset: { i18n: "Language" }, textContent: "Language" });
+    const oNodes = {
+      ver: mk(),
+      engineUrl: mk(),
+      engineToken: mk({ type: "password" }),
+      tokenWarn: mk({ hidden: true }),
+      reveal: mk({ type: "button", textContent: "Show" }),
+      extLang: mk({ type: "select", value: "auto" }),
+      engineForm: mk(),
+      save: mk({ type: "button" }),
+      msg: mk({ className: "msg" }),
+    };
+    setNavigator({ language: "en-US" });
+    globalThis.browser = undefined;
+    globalThis.document = {
+      documentElement: { lang: "en" },
+      getElementById: (id) => oNodes[id] || null,
+      querySelectorAll: (sel) => (sel === "[data-i18n]" ? [langLabel] : []),
+    };
+    globalThis.chrome = {
+      storage: { local: {
+        get: async (d) => ({ ...d, ...oStore }),
+        set: async (o) => { Object.assign(oStore, o); },
+      } },
+      runtime: {
+        getManifest: () => ({ version: "0.5.36" }),
+        sendMessage: async (m) => (m.type === "appLanguage" ? { ok: true, lang: "id" } : {}),
+      },
+    };
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/version")) return { ok: true, status: 200, json: async () => ({ engine: "0.51.0" }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    try {
+      new Function(i18nSrc + "\n" + optsJs)();
+      await settle();
+      await settle();
+      // auto synced to app's 'id'
+      ok(langLabel.textContent === "Bahasa" && oNodes.reveal.textContent === "Tampilkan",
+         "Stretch A: options 'auto' follows app language ('id')");
+      // explicit 'en' wins even though app says 'id'
+      oNodes.extLang.value = "en";
+      await oNodes.extLang.onchange();
+      ok(oStore.extLang === "en" && langLabel.textContent === "Language" && oNodes.reveal.textContent === "Show",
+         "Stretch A: explicit extLang='en' persists and applies immediately over app 'id'");
+      // Save must not wipe extLang
+      await oNodes.save.onclick();
+      ok(oStore.extLang === "en", "Stretch A: Save does not wipe extLang");
+    } finally {
+      globalThis.document = saved.document;
+      globalThis.browser = saved.browser;
+      globalThis.chrome = saved.chrome;
+      globalThis.fetch = saved.fetch;
+      setNavigator(saved.navigator);
+    }
+  }
+
+  // EXT-18 (JS-fed CTA), EXT-20 (non-web tab calm copy + precedence), Stretch A popup repaint
+  {
+    const saved = {
+      document: globalThis.document,
+      browser: globalThis.browser,
+      chrome: globalThis.chrome,
+      fetch: globalThis.fetch,
+      navigator: globalThis.navigator,
+    };
+    const mkP = (tag = "div") => ({
+      tagName: tag, className: "", textContent: "", hidden: false, disabled: false,
+      title: "", dataset: {}, attrs: {}, children: [], onclick: null,
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      append(...cs) { this.children.push(...cs); },
+    });
+    const runPopupCase = async ({ navLang = "en-US", extLang = "auto", appLang = "",
+                                  tabUrl = "https://youtube.com/watch?v=abc",
+                                  mse = false, engineOk = true, hasToken = true } = {}) => {
+      const pNodes = {};
+      for (const id of ["engine", "engineText", "found", "site", "favicon", "hostline",
+                        "headline", "subline", "pickgroup", "streams", "foldline", "cards",
+                        "cardhint", "onevideo", "onethumb", "onemeta", "send", "empty",
+                        "down", "retry", "rescan", "quick", "status", "optsLink", "ver",
+                        "allbtn", "recent", "recentList", "pagedoor", "pagedl",
+                        "pagelinks", "pagelinksChecking", "pagelinksList", "emptyHead",
+                        "emptySub", "token", "tokenOpts", "oldext", "oldextHead",
+                        "oldextSay", "oldextHint"]) {
+        pNodes[id] = mkP(id === "pagedl" || id === "rescan" || id === "engine" ? "button" : "div");
+      }
+      for (const id of ["found", "empty", "down", "pagedoor", "pagelinks", "token", "oldext", "recent"]) {
+        pNodes[id].hidden = true;
+      }
+      setNavigator({ language: navLang });
+      globalThis.browser = undefined;
+      globalThis.document = {
+        documentElement: { lang: "en" },
+        getElementById: (id) => pNodes[id] || null,
+        createElement: (t) => mkP(t),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      };
+      globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+      globalThis.chrome = {
+        storage: { local: { get: async (d) => ({ ...d, extLang }) } },
+        runtime: {
+          getManifest: () => ({ version: "0.5.36" }),
+          openOptionsPage: () => {},
+          sendMessage: async (m) => {
+            if (m.type === "engineState") {
+              return engineOk
+                ? { ok: true, hasToken, api: 2, version: "0.51.0", url: "http://127.0.0.1:8787" }
+                : { ok: false, hasToken };
+            }
+            if (m.type === "appLanguage") {
+              return appLang ? { ok: true, lang: appLang } : { ok: false, lang: "" };
+            }
+            if (m.type === "getMedia") return { items: [], poster: "", mse };
+            if (m.type === "recentJobs") return { ok: true, jobs: [] };
+            return {};
+          },
+        },
+        tabs: { query: async () => [{ id: 1, url: tabUrl }], sendMessage: async () => ({ links: [] }) },
+      };
+      new Function(i18nSrc + "\n" + popupSrc)();
+      await settle();
+      await settle();
+      return pNodes;
+    };
+    try {
+      const jsFed = await runPopupCase({ tabUrl: "https://youtube.com/watch?v=1", mse: true });
+      ok(jsFed.pagedl.className === "send",
+         "EXT-18: JS-fed/MSE-empty page promotes #pagedl to primary .send CTA");
+      const normalEmpty = await runPopupCase({ tabUrl: "https://example.com/blog", mse: false });
+      ok(normalEmpty.pagedl.className === "ghost wide",
+         "EXT-18: non-MSE empty page keeps #pagedl as quiet .ghost wide");
+
+      const nonWebEn = await runPopupCase({ tabUrl: "chrome://extensions", navLang: "en-US" });
+      ok(nonWebEn.empty.hidden === false && nonWebEn.rescan.hidden === true &&
+         nonWebEn.emptySub.hidden === true && nonWebEn.pagedoor.hidden === true &&
+         nonWebEn.emptyHead.textContent === "Open a webpage with a video to detect it here.",
+         "EXT-20: chrome:// tab shows calm EN copy with #rescan/#pagedoor hidden");
+      const nonWebId = await runPopupCase({ tabUrl: "about:blank", navLang: "id-ID" });
+      ok(nonWebId.emptyHead.textContent === "Buka halaman web yang memutar video untuk mendeteksinya di sini." &&
+         nonWebId.rescan.hidden === true,
+         "EXT-20: about:blank tab shows calm ID copy");
+      const nonWebDown = await runPopupCase({ tabUrl: "chrome://settings", engineOk: false });
+      ok(nonWebDown.down.hidden === false && nonWebDown.empty.hidden === true,
+         "EXT-20: engine-down takes precedence over non-web tab");
+      const nonWebTok = await runPopupCase({ tabUrl: "edge://settings", hasToken: false });
+      ok(nonWebTok.token.hidden === false && nonWebTok.empty.hidden === true,
+         "EXT-20: missing token takes precedence over non-web tab");
+      const popupAutoSync = await runPopupCase({ tabUrl: "about:blank", navLang: "en-US", extLang: "auto", appLang: "id" });
+      ok(popupAutoSync.emptyHead.textContent === "Buka halaman web yang memutar video untuk mendeteksinya di sini." &&
+         popupAutoSync.engineText.textContent === "mesin siap",
+         "Stretch A: popup repaints static + dynamic strings when appLanguage resolves after first paint");
+    } finally {
+      globalThis.document = saved.document;
+      globalThis.browser = saved.browser;
+      globalThis.chrome = saved.chrome;
+      globalThis.fetch = saved.fetch;
+      setNavigator(saved.navigator);
+    }
   }
 }
 

@@ -34,6 +34,9 @@ let SHOW_OLDER = false;  // the finds from before the newest video, on demand
 let POSTER = "";    // the player's own poster image for this page, when it has one
 let MSE = false;    // the player is fed by JavaScript: no file is on the wire
 let USER_TOUCHED_TICKS = false;
+let LAST_ENGINE_STATE = null;
+let LAST_RECENT = null;
+let OLDEXT_MODE = "";   // "app" | "ext" | ""
 const OPEN_RAW_URLS = new Set();
 
 const _urlCache = new Map();
@@ -245,11 +248,18 @@ async function pageDoor(tab) {
   return out;
 }
 
+function syncPageDoorStyle() {
+  const btn = $("pagedl");
+  if (!btn) return;
+  btn.className = emptyLooksJsFed() ? "send" : "ghost wide";
+}
+
 async function togglePageDoor() {
   const href = await pageDoor(TAB);
   const box = $("pagedoor"), btn = $("pagedl");
   if (!box || !btn) return;
   box.hidden = !href;
+  syncPageDoorStyle();
   if (href && !btn.onclick) btn.onclick = sendPage;
 }
 
@@ -982,16 +992,46 @@ function emptyLooksJsFed() {
   return MSE && !ITEMS.length;
 }
 
+function isNonWebTab(tab) {
+  if (!tab || !tab.url) return false;
+  try {
+    const proto = new URL(tab.url).protocol;
+    return proto !== "http:" && proto !== "https:";
+  } catch (_) {
+    return true;
+  }
+}
+
+function renderEmptyState() {
+  const head = $("emptyHead"), sub = $("emptySub"), rescan = $("rescan");
+  if (isNonWebTab(TAB)) {
+    if (head) head.textContent = t("Open a webpage with a video to detect it here.");
+    if (sub) { sub.textContent = ""; sub.hidden = true; }
+    if (rescan) rescan.hidden = true;
+  } else if (emptyLooksJsFed()) {
+    if (head) head.textContent = t("This player streams through JavaScript");
+    if (sub) {
+      sub.textContent = t("The extension can only offer files the page fetches as addresses. Let the app fetch the page itself — the button below does that.");
+      sub.hidden = false;
+    }
+    if (rescan) rescan.hidden = false;
+  } else {
+    if (head) head.textContent = t("Nothing playing yet");
+    if (sub) {
+      sub.textContent = t("If this page has a video, play it for a moment, then press Check again.");
+      sub.hidden = false;
+    }
+    if (rescan) rescan.hidden = false;
+  }
+  syncPageDoorStyle();
+}
+
 function render() {
   const vis = visibleItems();
   $("found").hidden = vis.length === 0;
   $("empty").hidden = vis.length > 0;
-  // a JS-fed player leaves nothing to list; saying "nothing playing" would be
-  // a lie, and the page door below is the route that works (v0.5.31)
-  if (emptyLooksJsFed()) {
-    $("emptyHead").textContent = t("This player streams through JavaScript");
-    $("emptySub").textContent = t("The extension can only offer files the page fetches as addresses. Let the app fetch the page itself — the button below does that.");
-  }
+  // a JS-fed player or non-web tab leaves nothing to list
+  renderEmptyState();
   if (!vis.length) return;
 
   if (TAB && TAB.url) {
@@ -1296,6 +1336,7 @@ function jobHost(url) {
 }
 
 function renderRecent(rec) {
+  LAST_RECENT = rec;
   const plate = $("recent");
   const list = $("recentList");
   if (!plate || !list) return;
@@ -1342,8 +1383,7 @@ function renderRecent(rec) {
   }
 }
 
-function openSuravidl() {
-  const base = ENGINE_BASE;
+function openTabFallback(base) {
   if (!base) return;
   if (api && api.tabs && typeof api.tabs.create === "function") {
     api.tabs.create({ url: base });
@@ -1352,7 +1392,63 @@ function openSuravidl() {
   }
 }
 
+async function openSuravidl() {
+  const base = ENGINE_BASE;
+  try {
+    if (api && api.runtime && typeof api.runtime.sendMessage === "function") {
+      const res = await api.runtime.sendMessage({ type: "focusApp" });
+      if (res && res.ok) return;
+    }
+  } catch (_) { /* fall through to browser tab */ }
+  openTabFallback(base);
+}
+
+function renderOldExt(state) {
+  const head = $("oldextHead"), say = $("oldextSay"), hint = $("oldextHint");
+  if (OLDEXT_MODE === "app") {
+    if (head) head.textContent = t("The suravidl app needs an update");
+    if (say) {
+      say.textContent = t("This extension is newer than the app (v{v}). Update the app from its own window.",
+                          { v: (state && state.version) || "?" });
+    }
+    if (hint) hint.textContent = t("Update suravidl from its own window — then reopen this popup.");
+  } else if (OLDEXT_MODE === "ext") {
+    const mine = (api.runtime.getManifest && api.runtime.getManifest().version) || "";
+    if (head) head.textContent = t("This extension is older than the app");
+    if (say) {
+      say.textContent = t("This copy is v{v}; the app needs v{min} or newer.",
+                          { v: mine || "?", min: (state && state.minExtension) || "?" });
+    }
+    if (hint) {
+      hint.textContent = t("Update it where you installed it — the browser's extensions page, or the store — then reopen the popup.");
+    }
+  }
+}
+
+function repaintLanguage() {
+  applyI18n();
+  if (LAST_ENGINE_STATE) setEngine(LAST_ENGINE_STATE);
+  if (LAST_RECENT) {
+    try { renderRecent(LAST_RECENT); } catch (_) { /* ignore */ }
+  }
+  if (OLDEXT_MODE) renderOldExt(LAST_ENGINE_STATE);
+  if ($("found") && $("empty") && (!$("found").hidden || !$("empty").hidden)) {
+    render();
+  }
+  if ($("pagedoor") && !$("pagedoor").hidden) syncPageDoorStyle();
+  const linkBtns = $("pagelinksList") && $("pagelinksList").children;
+  if (linkBtns && linkBtns.length) {
+    for (const row of linkBtns) {
+      const btn = row.children && row.children[1];
+      if (!btn) continue;
+      btn.textContent = btn.disabled ? t("Sent") : t("Download");
+      btn.title = t("Download at best quality");
+    }
+  }
+}
+
 function setEngine(state) {
+  LAST_ENGINE_STATE = state;
   const chip = $("engine");
   if (state && state.ok) {
     ENGINE_BASE = String(state.url || ENGINE_BASE || "").replace(/\/$/, "");
@@ -1403,6 +1499,17 @@ $("rescan").onclick = async () => {
 };
 
 (async () => {
+  // Apply an explicit stored language immediately before first paint.
+  let extLangPref = "auto";
+  try {
+    if (api.storage && api.storage.local && typeof api.storage.local.get === "function") {
+      const got = await api.storage.local.get({ extLang: "auto" });
+      extLangPref = normalizeExtLang(got && got.extLang);
+    }
+  } catch (_) { /* keep default */ }
+  if (extLangPref === "en" || extLangPref === "id") {
+    if (setLang(extLangPref)) applyI18n();
+  }
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   TAB = tab || null;
   const state = await api.runtime.sendMessage({ type: "engineState" });
@@ -1416,45 +1523,41 @@ $("rescan").onclick = async () => {
     hidePageLinks();
     return;
   }
+  // If following the app, kick off a short guarded language lookup without
+  // blocking the first paint; repaint cleanly if the app prefers the other locale.
+  if (extLangPref === "auto" && state.hasToken !== false &&
+      api.runtime && typeof api.runtime.sendMessage === "function") {
+    Promise.resolve(api.runtime.sendMessage({ type: "appLanguage", timeoutMs: 800 }))
+      .then((res) => {
+        if (res && (res.lang === "en" || res.lang === "id") && setLang(res.lang)) {
+          repaintLanguage();
+        }
+      })
+      .catch(() => {});
+  }
   // The other direction: the extension is newer than the app it is talking
   // to. Without this the pair fails one door at a time (unreleased).
   if (state.api && state.api < 2) {
+    OLDEXT_MODE = "app";
     $("oldext").hidden = false;
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
     hidePageLinks();
-    const head = $("oldextHead");
-    if (head) head.textContent = t("The suravidl app needs an update");
-    const say = $("oldextSay");
-    if (say) {
-      say.textContent = t("This extension is newer than the app (v{v}). Update the app from its own window.",
-                          { v: state.version || "?" });
-    }
-    const hint = $("oldextHint");
-    if (hint) hint.textContent = t("Update suravidl from its own window — then reopen this popup.");
+    renderOldExt(state);
     return;
   }
   const mine = (api.runtime.getManifest && api.runtime.getManifest().version) || "";
   if (state.minExtension && versionLess(mine, state.minExtension)) {
     // The app has moved on and this build does not speak its language: say so
     // instead of failing one door at a time (unreleased).
+    OLDEXT_MODE = "ext";
     $("oldext").hidden = false;
     $("found").hidden = true;
     $("empty").hidden = true;
     $("pagedoor").hidden = true;
     hidePageLinks();
-    const head = $("oldextHead");
-    if (head) head.textContent = t("This extension is older than the app");
-    const say = $("oldextSay");
-    if (say) {
-      say.textContent = t("This copy is v{v}; the app needs v{min} or newer.",
-                          { v: mine || "?", min: state.minExtension });
-    }
-    const hint = $("oldextHint");
-    if (hint) {
-      hint.textContent = t("Update it where you installed it — the browser's extensions page, or the store — then reopen the popup.");
-    }
+    renderOldExt(state);
     return;
   }
   if (state.hasToken === false) {
@@ -1470,6 +1573,17 @@ $("rescan").onclick = async () => {
     return;
   }
   ENGINE_BASE = String(state.url || "").replace(/\/$/, "");
+  if (isNonWebTab(tab)) {
+    $("found").hidden = true;
+    $("empty").hidden = false;
+    $("pagedoor").hidden = true;
+    hidePageLinks();
+    renderEmptyState();
+    api.runtime.sendMessage({ type: "recentJobs" })
+      .then((recRes) => { if (recRes) renderRecent(recRes); })
+      .catch(() => {});
+    return;
+  }
   const [recRes, mediaRes] = await Promise.all([
     api.runtime.sendMessage({ type: "recentJobs" }).catch(() => null),
     api.runtime.sendMessage({ type: "getMedia", tabId: tab.id }),

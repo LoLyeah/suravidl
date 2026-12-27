@@ -23,6 +23,33 @@ const KEEP_MS = 20 * 60 * 1000;
 const HEADER_KEEP = 100;
 const PENDING_KEEP = 200;
 const action = chrome.action || chrome.browserAction; // MV3 vs Firefox MV2
+const BADGE_BG = "#14493C";   // pine
+const BADGE_FG = "#F2E9D8";   // cream text
+let badgeColorsSet = false;
+
+function ensureBadgeColors() {
+  if (badgeColorsSet || !action) return;
+  badgeColorsSet = true;
+  try {
+    if (typeof action.setBadgeBackgroundColor === "function") {
+      action.setBadgeBackgroundColor({ color: BADGE_BG });
+    }
+  } catch (_) { /* unsupported */ }
+  try {
+    if (typeof action.setBadgeTextColor === "function") {
+      action.setBadgeTextColor({ color: BADGE_FG });
+    }
+  } catch (_) { /* older Chrome / unsupported */ }
+}
+
+function setTabBadge(tabId, text) {
+  if (!action || typeof action.setBadgeText !== "function") return;
+  ensureBadgeColors();
+  try {
+    const arg = typeof tabId === "number" ? { tabId, text } : { text };
+    action.setBadgeText(arg);
+  } catch (_) { /* never throw */ }
+}
 
 // Firefox's `chrome` namespace is a callback-only shim: called without a
 // callback, `chrome.storage.local.get(...)` returns undefined there, not a
@@ -283,8 +310,95 @@ async function probeSize(url, sliceUrl) {
 //   * a manifest is PINNED per tab, outside the ring, so it cannot be evicted
 //   * segments collapse into one row per URL template, however many arrive
 const SEG_RE = /\.(ts|m4s|m4f|cmfv|cmfa)(\?|$)/i;
+const INIT_PATH_RE = /\/vid\/[^?]*\/[A-Za-z0-9_-]{10,24}\.mp4(\?|$)/i;
 const MANIFEST_RE = /\.(m3u8|mpd)(\?|$)/i;
 const MANIFEST_MIME = /(mpegurl|dash\+xml)/i;
+const BADGE_AUDIO_SEG = /^(audio|audios|native|jpn|japanese|eng|english|ind|indo|indonesian|commentary)$/i;
+const BADGE_MASTER_SEG = /^(master|index|playlist|manifest|main|hls|stream)$/i;
+const BADGE_RES_RE = /(?:^|[^\d])\d{3,4}p(?:[^\d]|$)|(?:^|[^\w])(4k|8k)(?:[^\w]|$)/i;
+
+function urlOrigin(raw) {
+  try { return new URL(raw).origin; } catch (_) { return ""; }
+}
+
+function badgeRole(raw) {
+  let u;
+  try { u = new URL(raw); } catch (_) { return "other"; }
+  const path = u.pathname;
+  if (!/\.(m3u8|mpd)$/i.test(path) && !/(master|manifest|playlist)/i.test(path)) return "other";
+  const last = (path.split("/").filter(Boolean).pop() || "")
+    .replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[._-]+/g, " ");
+  if (/\/audio?s?\//i.test(path) || BADGE_AUDIO_SEG.test(last)) return "audio";
+  if (BADGE_MASTER_SEG.test(last)) return "master";
+  if (BADGE_RES_RE.test(last)) return "variant";
+  return "playlist";
+}
+
+// Deduplicated badge count matching the popup's visible/grouped semantics:
+//   - pinned manifests count even if evicted from the ring
+//   - segment families and init files drop when a playlist shares their origin
+//   - variant/audio/non-master playlists fold into a master on the same origin
+//   - audio tracks fold into a video sharing the same asset id (or playlist origin)
+//   - separate videos / standalone files without a playlist each count as 1
+function visibleBadgeCount(held, pinnedMap) {
+  const list = Array.isArray(held) ? held : [];
+  const heldUrls = new Set(list.map((m) => m.url));
+  const pinned = Object.entries(pinnedMap || {})
+    .filter(([u]) => !heldUrls.has(u))
+    .map(([u, at]) => ({ url: u, foundAt: at, mime: "", asset: "", family: "", parts: 0 }));
+  const all = pinned.concat(list);
+  if (!all.length) return 0;
+
+  const playlistOrigins = new Set();
+  for (const m of all) {
+    if (MANIFEST_RE.test(m.url) || MANIFEST_MIME.test(m.mime || "")) {
+      const o = urlOrigin(m.url);
+      if (o) playlistOrigins.add(o);
+    }
+  }
+  const hasPlaylists = playlistOrigins.size > 0;
+  const hasNonFamily = all.some((m) => !(m.parts > 1) && !m.family);
+
+  const visible = all.filter((m) => {
+    const o = urlOrigin(m.url);
+    if (hasPlaylists && o && playlistOrigins.has(o)) {
+      if (SEG_RE.test(m.url) || m.parts > 1 || INIT_PATH_RE.test(m.url)) return false;
+    }
+    if (hasNonFamily && m.parts > 1) return false;
+    return true;
+  });
+  if (!visible.length) return 0;
+
+  const roles = visible.map((m) => badgeRole(m.url));
+  const masterOrigins = new Set();
+  const videoAssets = new Set();
+  const videoPlaylistOrigins = new Set();
+  visible.forEach((m, i) => {
+    const o = urlOrigin(m.url);
+    const isAudio = roles[i] === "audio" || /^audio\//.test(m.mime || "");
+    if (roles[i] === "master" && o) masterOrigins.add(o);
+    if (!isAudio && m.asset) videoAssets.add(m.asset);
+    if (!isAudio && MANIFEST_RE.test(m.url) && o) videoPlaylistOrigins.add(o);
+  });
+
+  let count = 0;
+  visible.forEach((m, i) => {
+    const r = roles[i];
+    const o = urlOrigin(m.url);
+    const isAudioMime = /^audio\//.test(m.mime || "");
+    if (o && masterOrigins.has(o) && (r === "variant" || r === "audio" || r === "playlist")) {
+      return;
+    }
+    if ((r === "audio" || isAudioMime) && m.asset && videoAssets.has(m.asset)) {
+      return;
+    }
+    if (r === "audio" && o && videoPlaylistOrigins.has(o)) {
+      return;
+    }
+    count += 1;
+  });
+  return count || 1;
+}
 
 function segmentFamily(raw) {
   // A family is a NAME TEMPLATE, not a folder: `seg-1.m4s` and `seg-2.m4s` are
@@ -326,6 +440,7 @@ function remember(tabId, rawUrl, via, meta) {
 
     // Segments of one stream share a folder and differ only in their last
     // name: keep ONE row for the family, whatever the part count.
+    let badgeDirty = false;
     const family = SEG_RE.test(url) ? segmentFamily(url) : "";
     if (family && at < 0) {
       at = list.findIndex((m) => m.family === family);
@@ -335,6 +450,8 @@ function remember(tabId, rawUrl, via, meta) {
           parts: (cur.parts || 1) + 1, foundAt: now,
           bytes: Math.max(cur.bytes || 0, (meta && meta.bytes) || 0),
         });
+        const count = visibleBadgeCount(tabMedia[tabId], tabManifests[tabId]);
+        setTabBadge(tabId, count > 0 ? String(count) : "");
         return { tabMedia, tabManifests };
       }
     }
@@ -360,6 +477,7 @@ function remember(tabId, rawUrl, via, meta) {
           asset === (cur.asset || "")) {
         return { tabMedia, tabManifests };
       }
+      badgeDirty = mime !== cur.mime || asset !== (cur.asset || "");
       list[at] = Object.assign({}, cur, { mime, bytes, alt, asset });
     } else {
       list.push({
@@ -373,9 +491,11 @@ function remember(tabId, rawUrl, via, meta) {
         .filter((m) => now - (m.foundAt || 0) < KEEP_MS)
         .slice(-KEEP_PER_TAB);
       added = true;
+      badgeDirty = true;
     }
-    if (added && action && action.setBadgeText) {
-      action.setBadgeText({ tabId, text: String(tabMedia[tabId].length) });
+    if (badgeDirty) {
+      const count = visibleBadgeCount(tabMedia[tabId], tabManifests[tabId]);
+      setTabBadge(tabId, count > 0 ? String(count) : "");
     }
     return added
       ? { tabMedia, reqHeaders: prune(reqHeaders), tabManifests }
@@ -610,7 +730,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       delete tabMse[tabId];
       delete tabManifests[tabId];
       delete tabPk[tabId];
-      if (action && action.setBadgeText) action.setBadgeText({ tabId, text: "" });
+      setTabBadge(tabId, "");
     }
     return { tabMedia, tabPoster, tabMse, tabManifests, tabPk };
   }, { tabMedia: {}, tabPoster: {}, tabMse: {}, tabManifests: {}, tabPk: {} });
@@ -690,6 +810,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg && msg.type === "recentJobs") {
     recentJobs().then(sendResponse);
+    return true;
+  }
+  if (msg && msg.type === "focusApp") {
+    focusApp().then(sendResponse);
+    return true;
+  }
+  if (msg && msg.type === "appLanguage") {
+    appLanguage(msg.timeoutMs).then(sendResponse);
     return true;
   }
   if (msg && msg.type === "pageMse") {
@@ -1050,6 +1178,10 @@ if (api.storage && api.storage.onChanged &&
     if (changes && (changes.engineUrl || changes.discoveredUrl)) {
       RESOLVED = "";
     }
+    if (changes && (changes.extLang || changes.engineUrl ||
+                    changes.discoveredUrl || changes.engineToken)) {
+      installMenus();
+    }
   });
 }
 
@@ -1168,6 +1300,72 @@ async function engineState() {
            extension: EXT_VERSION };
 }
 
+async function appLanguage(timeoutMs = 800) {
+  const stored = await api.storage.local.get({ engineToken: "" });
+  const token = String(stored.engineToken || "").trim();
+  if (!token) return { ok: false, lang: "" };
+  const eng = await resolveEngine();
+  if (!eng.ok) return { ok: false, lang: "" };
+  const ms = Math.max(200, Math.min(Number(timeoutMs) || 800, 1500));
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : 0;
+  try {
+    const res = await fetch(eng.base + "/settings", {
+      headers: authHeaders(token),
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (!res || !res.ok) return { ok: false, lang: "" };
+    const body = await res.json();
+    const lang = body && (body.language === "en" || body.language === "id")
+      ? body.language : "";
+    return lang ? { ok: true, lang } : { ok: false, lang: "" };
+  } catch (_) {
+    return { ok: false, lang: "" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function focusApp(timeoutMs = 1500) {
+  const stored = await api.storage.local.get({ engineToken: "" });
+  const token = String(stored.engineToken || "").trim();
+  if (!token) return { ok: false };
+  const eng = await resolveEngine();
+  if (!eng.ok) return { ok: false };
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+  try {
+    const res = await fetch(eng.base + "/app/focus", {
+      method: "POST",
+      headers: authHeaders(token),
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    return { ok: !!(res && res.ok) };
+  } catch (_) {
+    return { ok: false };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function fireBestEffortFocus(base, token) {
+  if (!base || !token) return;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 1500) : 0;
+  try {
+    Promise.resolve(fetch(base + "/app/focus", {
+      method: "POST",
+      headers: authHeaders(token),
+      signal: ctrl ? ctrl.signal : undefined,
+    }))
+      .catch(() => {})
+      .finally(() => { if (timer) clearTimeout(timer); });
+  } catch (_) {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 // Hand the find over (v0.39.0): the engine probes the stream itself — with
 // the captured headers — and the app's window opens on the format list, so
 // the quality choice happens where the formats are real. An older engine
@@ -1211,6 +1409,7 @@ async function sendHandoff(url, urls, tabUrl, tabId) {
              "into the extension's Options (the link below)" };
   }
   if (!res.ok) return { ok: false, error: "engine " + res.status + ": " + (await res.text()) };
+  fireBestEffortFocus(eng.base, stored.engineToken);
   return { ok: true, mode: "handoff", handoff: await res.json() };
 }
 
@@ -1224,26 +1423,31 @@ function menuUrl(info) {
   return (info && (info.srcUrl || info.linkUrl || info.pageUrl)) || "";
 }
 
-function installMenus() {
-  const menus = (globalThis.browser && globalThis.browser.menus) ||
-                (typeof chrome !== "undefined" && chrome.contextMenus);
-  if (!menus || !menus.create || !menus.onClicked) return;
-  const menuTitle = (() => {
-    try {
-      const lang = String(
-        (globalThis.navigator && globalThis.navigator.language) || ""
-      ).toLowerCase();
-      return lang.startsWith("id") ? "Unduh dengan suravidl" : "Download with suravidl";
-    } catch (_) {
-      return "Download with suravidl";
-    }
-  })();
+let menuListenerBound = false;
+let menuBuildSeq = 0;
+
+function browserMenuLang() {
+  try {
+    const lang = String(
+      (globalThis.navigator && globalThis.navigator.language) || ""
+    ).toLowerCase();
+    return lang.startsWith("id") ? "id" : "en";
+  } catch (_) {
+    return "en";
+  }
+}
+
+function menuTitleFor(lang) {
+  return lang === "id" ? "Unduh dengan suravidl" : "Download with suravidl";
+}
+
+function setMenuTitle(menus, title) {
   try {
     menus.removeAll(() => {
       try {
         menus.create({
           id: "suravidl-download",
-          title: menuTitle,
+          title,
           contexts: ["link", "video", "audio", "page"],
         }, () => {
           try { void (chrome.runtime && chrome.runtime.lastError); } catch (_) { /* none */ }
@@ -1251,6 +1455,36 @@ function installMenus() {
       } catch (_) { /* nothing to install into */ }
     });
   } catch (_) { /* nothing to install into */ }
+}
+
+function installMenus() {
+  const menus = (globalThis.browser && globalThis.browser.menus) ||
+                (typeof chrome !== "undefined" && chrome.contextMenus);
+  if (!menus || !menus.create || !menus.onClicked) return;
+  const seq = ++menuBuildSeq;
+  const fallbackLang = browserMenuLang();
+  // Install immediately with the browser locale so the menu exists synchronously.
+  setMenuTitle(menus, menuTitleFor(fallbackLang));
+  if (api.storage && api.storage.local && typeof api.storage.local.get === "function") {
+    Promise.resolve(api.storage.local.get({ extLang: "auto" }))
+      .then(async (got) => {
+        if (seq !== menuBuildSeq) return;
+        const pref = got && (got.extLang === "en" || got.extLang === "id")
+          ? got.extLang : "auto";
+        let resolved = fallbackLang;
+        if (pref === "en" || pref === "id") {
+          resolved = pref;
+        } else {
+          const app = await appLanguage(800);
+          if (seq !== menuBuildSeq) return;
+          if (app && (app.lang === "en" || app.lang === "id")) resolved = app.lang;
+        }
+        if (resolved !== fallbackLang) setMenuTitle(menus, menuTitleFor(resolved));
+      })
+      .catch(() => {});
+  }
+  if (menuListenerBound) return;
+  menuListenerBound = true;
   menus.onClicked.addListener(async (info, tab) => {
     const url = menuUrl(info);
     if (!url) return;
@@ -1258,16 +1492,13 @@ function installMenus() {
                                   tab && tab.id);
     // no popup to say it in: a quiet "!" on this tab's toolbar badge, auto-cleared
     const tabId = tab && typeof tab.id === "number" ? tab.id : undefined;
-    const badgeArg = (text) => (tabId !== undefined ? { tabId, text } : { text });
     try {
-      if (action && action.setBadgeText) {
-        action.setBadgeText(res && res.ok ? badgeArg("") : badgeArg("!"));
-        if (!(res && res.ok)) {
-          const clearT = setTimeout(() => {
-            try { action.setBadgeText(badgeArg("")); } catch (_) {}
-          }, 6000);
-          if (clearT && clearT.unref) clearT.unref();
-        }
+      setTabBadge(tabId, res && res.ok ? "" : "!");
+      if (!(res && res.ok)) {
+        const clearT = setTimeout(() => {
+          try { setTabBadge(tabId, ""); } catch (_) {}
+        }, 6000);
+        if (clearT && clearT.unref) clearT.unref();
       }
     } catch (_) { /* nothing to say it on */ }
   });

@@ -1,7 +1,7 @@
 // The extension's own phrasebook (v0.44.x): the same zero-build pattern the
 // app ships — the English text is the key, one dictionary, one t(). The
-// language follows the browser UI (navigator.language); anything starting
-// with "id" gets Bahasa Indonesia.
+// language preference (`extLang` in storage.local) is "auto" (default: follow
+// the running app's /settings language, else navigator.language), "en", or "id".
 //
 // Loaded before popup.js / options.js (see the script tags). Nothing here
 // touches the network, storage, or the DOM at import time — the guarded
@@ -67,11 +67,12 @@ const I18N = {
   "saved — but no token: downloads will be refused": "tersimpan — tapi tanpa token: unduhan akan ditolak",
   "The extension can only offer files the page fetches as addresses. Let the app fetch the page itself — the button below does that.":
     "Ekstensi hanya bisa menawarkan berkas yang diambil halaman sebagai alamat. Biarkan aplikasi mengambil halamannya sendiri — tombol di bawah melakukannya.",
-  "For friends-only or unlisted videos: the app fetches the page itself, with the cookies in its Settings → Authentication.":
-    "Untuk video khusus teman atau tidak publik: aplikasi mengambil halamannya sendiri, memakai cookie di Pengaturan → Autentikasi.",
+  "The app fetches this page directly — it uses your cookies if the page needs them.":
+    "Aplikasi mengambil halaman ini langsung — memakai cookie kamu jika halaman membutuhkannya.",
   "✓ Sent — suravidl is fetching the page itself.": "✓ Terkirim — suravidl mengambil halamannya sendiri.",
   "✓ Sent — suravidl is downloading that link.": "✓ Terkirim — suravidl sedang mengunduh tautan itu.",
   "Nothing playing yet": "Belum ada yang diputar",
+  "Open a webpage with a video to detect it here.": "Buka halaman web yang memutar video untuk mendeteksinya di sini.",
   "If this page has a video, play it for a moment, then press Check again.":
     "Kalau halaman ini memutar video, putar sebentar lalu tekan Cek lagi.",
   "Check again": "Cek lagi",
@@ -146,13 +147,30 @@ const I18N = {
     "Pemilih kualitas ada di aplikasi — suravidl terbuka siap memilih.",
   "Show the raw link — {name}": "Tampilkan tautan mentah — {name}",
   "Engine URL": "URL mesin",
+  "Language": "Bahasa",
+  "Follow the app": "Ikuti aplikasi",
   "Save": "Simpan",
   "from suravidl → Settings → Authentication": "dari suravidl → Pengaturan → Autentikasi",
 };
 
-const LANG = (typeof navigator !== "undefined" && navigator
-              && String(navigator.language || "").toLowerCase().startsWith("id"))
-  ? "id" : "en";
+function browserLang() {
+  return (typeof navigator !== "undefined" && navigator
+          && String(navigator.language || "").toLowerCase().startsWith("id"))
+    ? "id" : "en";
+}
+
+function normalizeExtLang(val) {
+  return (val === "en" || val === "id") ? val : "auto";
+}
+
+let LANG = browserLang();
+
+function setLang(lang) {
+  const next = (lang === "en" || lang === "id") ? lang : browserLang();
+  const changed = next !== LANG;
+  LANG = next;
+  return changed;
+}
 
 function t(s, vars) {
   let out = (LANG === "id" && I18N[s] != null) ? I18N[s] : s;
