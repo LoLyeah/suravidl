@@ -86,11 +86,14 @@ class ShareTargetTest {
             .setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Watch this: http://10.0.2.2:8801/tiny.mp4, great")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Clear the detail log BEFORE launching: a warm MainActivity delivers
+        // the share in onNewIntent almost immediately, so deleting it after
+        // startActivity() could wipe the very line this test is waiting for.
+        val detail = File(logs, "share-detail.log")
+        detail.delete()
         ctx.startActivity(intent)
 
         val log = File(logs, "share.log")
-        val detail = File(logs, "share-detail.log")
-        detail.delete()
         var seen = ""
         var full = ""
         val deadline = System.currentTimeMillis() + 240_000
