@@ -52,12 +52,12 @@ def test_every_host_frosts_the_strip():
     """v0.45.12: the flat-strip concessions are gone — phones and Android
     frost like the desktop does."""
     chunks = CSS.split("#panel-settings .modal-foot {")
-    assert len(chunks) >= 4, "base + phone + android rules all exist"
+    assert len(chunks) >= 3, "base + phone rules exist"
     base = chunks[1].split("}")[0]
     assert "backdrop-filter: var(--glass-blur);" in base
     phone = chunks[2].split("}")[0]   # the max-width:899 block
     assert "backdrop-filter: none" not in phone, "phones frost it since v0.45.12"
-    android = chunks[3].split("}")[0]
+    android = CSS.split('html[data-host="android"] #panel-settings .modal-foot.is-dirty,')[1].split("}")[0]
     assert "backdrop-filter: var(--glass-blur);" in android
     # v0.45.20: the denser pour retired — the owner wanted the yt-dlp
     # Save's exact material on AMOLED (the 82% solid read as a black card)

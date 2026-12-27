@@ -44,7 +44,7 @@ def test_the_toast_lane_measures_on_every_width():
     fn = APP.split("function syncToastLane() {")[1].split("\n}")[0]
     assert "matchMedia" not in fn
     assert "899px" not in fn
-    assert '".transport, #panel-settings .modal-foot"' in fn   # same furniture list
+    assert '".transport, #panel-settings .modal-foot, #panel-ytdlp .foot-row"' in fn   # same furniture list
     assert "if (r.bottom < vh - 140) continue;" in fn            # docked-only
     # the measured offset rides a CSS variable now; the stylesheet takes it
     # as the lane's bottom edge when set — via max, so it wins over the base

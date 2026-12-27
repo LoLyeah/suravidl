@@ -53,7 +53,7 @@ def _strings_id() -> dict:
 # --- UX-01: quickStart auto-probes before queueing ---
 
 def test_ux01_quickbtn_enabled_for_unread_and_tooltip_updated():
-    assert 'data-i18n-title="Check the link and queue best quality right away"' in HTML
+    assert 'data-i18n-title="Download now (Ctrl+Enter)"' in HTML
     assert "Queue it with your default quality — no format list" not in HTML
     fn = _fn(APP, "function syncStartState()")
     assert '$("bestBtn").disabled = dead;' in fn

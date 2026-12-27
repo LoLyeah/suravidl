@@ -141,7 +141,9 @@ CSS = (ROOT / "src" / "suravidl_engine" / "web" / "style.css").read_text(encodin
 
 def test_the_ytdlp_save_floats_like_settings():
     blk = CSS.split("#panel-ytdlp .foot-row {")[1].split("}")[0]
-    assert "position: sticky" in blk and "bottom: 12px" in blk
+    dirty = CSS.split("#panel-ytdlp .foot-row.is-dirty {")[1].split("}")[0]
+    assert "position: static" in blk and "bottom: 12px" in blk
+    assert "position: sticky" in dirty and "bottom: 12px" in dirty
     assert "backdrop-filter: var(--glass-blur);" in blk
     assert "-webkit-backdrop-filter: var(--glass-blur);" in blk
     assert CSS.count("#panel-ytdlp .foot-row {") >= 2, "the phone block twins it"

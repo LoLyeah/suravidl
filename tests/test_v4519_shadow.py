@@ -52,7 +52,7 @@ def test_the_phone_pours_the_same_material_as_the_ytdlp_save():
     # (panel-solid 82%) — on AMOLED it read as a solid black card beside
     # the yt-dlp Save's glass. Now both pour --glass-bg-strong.
     ytdlp = CSS.split("#panel-ytdlp .foot-row {")[1].split("}")[0]
-    android = CSS.split('html[data-host="android"] #panel-settings .modal-foot {')[1].split("}")[0]
+    android = CSS.split('html[data-host="android"] #panel-ytdlp .foot-row.is-dirty {')[1].split("}")[0]
     assert "background: var(--glass-bg-strong);" in ytdlp
     assert "background: var(--glass-bg-strong);" in android
     assert "color-mix" not in android, "the denser pour is retired"

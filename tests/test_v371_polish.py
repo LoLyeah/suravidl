@@ -107,7 +107,7 @@ def test_the_black_bar_behind_the_dialog_buttons_is_gone():
     `.modal-foot` panel-solid — on a glass dialog that slab read as a black
     bar behind the buttons (both photos)."""
     assert 'html[data-host="android"] .modal-foot {' not in CSS
-    assert 'html[data-host="android"] #panel-settings .modal-foot {' in CSS
+    assert 'html[data-host="android"] #panel-settings .modal-foot.is-dirty' in CSS
 
 
 # --- 4. the tab swap -------------------------------------------------------

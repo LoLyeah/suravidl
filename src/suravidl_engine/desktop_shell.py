@@ -1164,8 +1164,14 @@ def _desktop_install_cli(uninstall: bool) -> int:
     return 0
 
 
-def _try_tray(url: str, open_downloads: Path):
-    """Tray icon with Open/Quit. Returns the pystray Icon or None."""
+def _try_tray(url: str, open_downloads: Path, token: str | None = None):
+    """Tray icon with Open/Quit. Returns the pystray Icon or None.
+
+    When `token` is supplied, Quit checks `read_active(url, token)` first:
+    if downloads are running, it declines to exit, logs a notice, and opens
+    the web UI so the user can inspect or stop them instead of silently
+    killing active jobs.
+    """
     try:
         from PIL import Image  # noqa: F401
         import pystray
@@ -1193,6 +1199,15 @@ def _try_tray(url: str, open_downloads: Path):
             subprocess.run(["xdg-open", str(open_downloads)], check=False)
 
     def on_quit(icon, item):
+        if token:
+            active = read_active(url, token)
+            if active is not None and active > 0:
+                print(
+                    f"suravidl: {active} active download(s) — "
+                    "opening the app instead of quitting"
+                )
+                webbrowser.open(url)
+                return
         icon.stop()
         import os
 
@@ -1634,7 +1649,7 @@ def main() -> None:
     if not args.no_browser:
         webbrowser.open(browse_url)
 
-    icon = None if args.no_tray else _try_tray(browse_url, args.download_dir)
+    icon = None if args.no_tray else _try_tray(browse_url, args.download_dir, token=token)
     if icon is not None:
         icon.run_detached()
         try:

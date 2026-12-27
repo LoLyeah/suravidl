@@ -41,7 +41,7 @@ def test_the_phone_toast_lane_measures_instead_of_guessing():
     assert 'body[data-tab="settings"] #toasts { bottom: calc(' not in CSS
     # the measurement itself
     assert "function syncToastLane()" in APP
-    assert '".transport, #panel-settings .modal-foot"' in APP
+    assert '".transport, #panel-settings .modal-foot, #panel-ytdlp .foot-row"' in APP
     assert "if (r.bottom < vh - 140) continue;" in APP       # docked-only
     assert "syncToastLane();\n  $(\"toasts\").append(box);" in APP   # wired into toast()
     assert "syncToastLane();\n}" in APP                      # and into showTab's tail

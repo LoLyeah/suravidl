@@ -66,6 +66,8 @@
     <path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M8 5.6v12.8L19 12z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 </svg>
 
 <header>
@@ -83,6 +85,7 @@
 </header>
 
 <div id="offlineBanner" class="offline-banner hidden" role="status" aria-live="polite"></div>
+<div id="globalDropBanner" class="global-drop-banner hidden" role="status" aria-live="polite"></div>
 
 <nav id="tabs" class="tabs" role="tablist" aria-label="suravidl">
   <button class="tab active" data-tab="download" role="tab" type="button" id="tabDownload" aria-controls="panel-download" aria-selected="true" tabindex="0">
@@ -124,17 +127,30 @@
         <div class="url-wrap">
           <input id="url" type="text" spellcheck="false"
                  placeholder="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link" data-i18n-ph="Paste a video URL — any yt-dlp site, or a direct mp4/m3u8 link"/>
-          <button id="urlPasteBtn" class="url-act" type="button"
-                  aria-label="Paste link from clipboard" data-i18n-aria="Paste link from clipboard"
-                  title="Paste link from clipboard" data-i18n-title="Paste link from clipboard" data-i18n="Paste">Paste</button>
-          <button id="urlClearBtn" class="url-act url-clear hidden" type="button"
-                  aria-label="Clear link" data-i18n-aria="Clear link"
-                  title="Clear link" data-i18n-title="Clear link">×</button>
+          <div class="url-acts">
+            <button id="urlRecentBtn" class="url-act url-recent hidden" type="button"
+                    aria-label="Recent links" data-i18n-aria="Recent links"
+                    aria-expanded="false" aria-controls="recentPopover"
+                    title="Recent links" data-i18n-title="Recent links"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg></span></button>
+            <button id="urlPasteBtn" class="url-act" type="button"
+                    aria-label="Paste link from clipboard" data-i18n-aria="Paste link from clipboard"
+                    title="Paste link from clipboard" data-i18n-title="Paste link from clipboard" data-i18n="Paste">Paste</button>
+            <button id="urlClearBtn" class="url-act url-clear hidden" type="button"
+                    aria-label="Clear link" data-i18n-aria="Clear link"
+                    title="Clear link" data-i18n-title="Clear link">×</button>
+          </div>
+          <div id="recentPopover" class="recent-pop hidden" role="region" aria-label="Recent links" data-i18n-aria="Recent links">
+            <div class="recent-head">
+              <span class="lbl" data-i18n="Recent links">Recent links</span>
+              <button id="recentClearBtn" class="linkbtn" type="button" data-i18n="Clear recent">Clear recent</button>
+            </div>
+            <div id="recentList" class="recent-list" role="listbox" aria-label="Recent links" data-i18n-aria="Recent links"></div>
+          </div>
         </div>
-        <button id="probeBtn" class="btn prime" data-i18n="Probe">Probe</button>
+        <button id="probeBtn" class="btn prime" title="Probe (Enter)" data-i18n-title="Probe (Enter)" data-i18n="Probe">Probe</button>
         <button id="quickBtn" class="btn sm" data-i18n="Download now"
-                title="Check the link and queue best quality right away"
-                data-i18n-title="Check the link and queue best quality right away">Download now</button>
+                title="Download now (Ctrl+Enter)"
+                data-i18n-title="Download now (Ctrl+Enter)">Download now</button>
       </div>
       <div id="dropHint" class="drop-hint hidden" role="status" aria-live="polite"></div>
       <div id="probeSay" class="msg hidden" role="status"></div>
@@ -214,11 +230,6 @@
         <span class="muted" data-i18n="Quality:">Quality:</span>
         <span id="qualityBtns" class="qrow"></span>
       </div>
-      <div id="audioLangRow" class="audioRow hidden">
-        <span class="muted" data-i18n="Audio track:">Audio track:</span>
-        <span id="audioLangChips" class="qrow"></span>
-        <span class="muted small" data-i18n="what a video-only take pairs when it adds sound">what a video-only take pairs when it adds sound</span>
-      </div>
       <div id="audioRow" class="audioRow">
         <span class="muted" data-i18n="Audio only:">Audio only:</span>
         <button id="audioNativeBtn" class="btn sm" title="keep the original stream — no conversion, no ffmpeg needed" data-i18n-title="keep the original stream — no conversion, no ffmpeg needed" data-i18n="keep original">keep original</button>
@@ -245,14 +256,23 @@
         <span class="muted small" data-i18n="live stream — it records until you stop it">live stream — it records until you stop it</span>
         <label class="check small" for="liveStartBox"><input id="liveStartBox" type="checkbox"/><span data-i18n=" record from the beginning "> record from the beginning </span></label>
       </div>
-      <div id="subsRow" class="audioRow hidden">
-        <span class="muted" data-i18n="Subtitles:">Subtitles:</span>
-        <span id="subsChips" class="qrow"></span>
-      </div>
-      <div id="chapterRow" class="audioRow hidden">
-        <span class="muted" data-i18n="Chapters:">Chapters:</span>
-        <span id="chapterChips" class="qrow"></span>
-        <span class="muted small" data-i18n="click one to clip from here">click one to clip from here</span>
+      <button id="probeMoreBtn" class="btn ghost-sm probe-more-btn hidden" type="button"
+              aria-expanded="false" aria-controls="probeMoreBody" data-i18n="More options">More options</button>
+      <div id="probeMoreBody" class="probe-more-body">
+        <div id="audioLangRow" class="audioRow hidden">
+          <span class="muted" data-i18n="Audio track:">Audio track:</span>
+          <span id="audioLangChips" class="qrow"></span>
+          <span class="muted small" data-i18n="what a video-only take pairs when it adds sound">what a video-only take pairs when it adds sound</span>
+        </div>
+        <div id="subsRow" class="audioRow hidden">
+          <span class="muted" data-i18n="Subtitles:">Subtitles:</span>
+          <span id="subsChips" class="qrow"></span>
+        </div>
+        <div id="chapterRow" class="audioRow hidden">
+          <span class="muted" data-i18n="Chapters:">Chapters:</span>
+          <span id="chapterChips" class="qrow"></span>
+          <span class="muted small" data-i18n="click one to clip from here">click one to clip from here</span>
+        </div>
       </div>
       <div id="playlistRow" class="audioRow hidden">
         <span class="muted" data-i18n="Playlist items:">Playlist items:</span>
@@ -934,6 +954,14 @@
           </div>
           <pre id="diagOut" class="muted small hidden" style="white-space:pre-wrap;margin-top:8px;max-height:220px;overflow:auto"></pre>
         </div>
+
+        <div class="field">
+          <label class="lbl" data-i18n="Defaults">Defaults</label>
+          <span class="muted small" data-i18n="Resets download, media, network and yt-dlp options to defaults. Your folder, theme, language and cookies stay as they are.">Resets download, media, network and yt-dlp options to defaults. Your folder, theme, language and cookies stay as they are.</span>
+          <div class="row" style="margin-top:8px">
+            <button id="resetDefaultsBtn" class="btn sm" type="button" data-i18n="Reset to defaults">Reset to defaults</button>
+          </div>
+        </div>
       </div><!-- /spanel-advanced -->
 
       <div class="spanel hidden" id="spanel-device" role="tabpanel" aria-labelledby="tabDevice">
@@ -973,7 +1001,7 @@
       </div><!-- /subwrap -->
 
       <div class="modal-foot is-clean">
-        <button id="setSave" class="btn prime" data-i18n="Save">Save</button>
+        <button id="setSave" class="btn prime" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" data-i18n="Save">Save</button>
         <button id="setDiscard" class="btn ghost-sm hidden" type="button" data-i18n="Discard">Discard</button>
         <span id="setMsg" class="muted small"></span>
       </div>
@@ -1103,8 +1131,9 @@
       <div id="optionsList" class="optlist" role="group" aria-label="yt-dlp options"></div>
     </section>
 
-    <div class="foot-row">
-      <button id="ytdlpSave" class="btn prime" data-i18n="Save">Save</button>
+    <div class="foot-row is-clean">
+      <button id="ytdlpSave" class="btn prime" title="Save (Ctrl+S)" data-i18n-title="Save (Ctrl+S)" data-i18n="Save">Save</button>
+      <button id="ytdlpDiscard" class="btn ghost-sm hidden" type="button" data-i18n="Discard">Discard</button>
       <span id="ytdlpMsg" class="muted small"></span>
     </div>
   </section>
@@ -1171,9 +1200,9 @@
       <span id="markSay" class="marksay"></span>
       <span class="spacer"></span>
       <button id="markIn" class="btn ghost-sm hidden" type="button"
-              title="write the player's clock into the clip start" data-i18n-title="write the player&#x27;s clock into the clip start" data-i18n="Mark in">Mark in</button>
+              title="Mark trim start" data-i18n-title="Mark trim start" data-i18n="Mark in">Mark in</button>
       <button id="markOut" class="btn ghost-sm hidden" type="button"
-              title="write the player's clock into the clip end" data-i18n-title="write the player&#x27;s clock into the clip end" data-i18n="Mark out">Mark out</button>
+              title="Mark trim end" data-i18n-title="Mark trim end" data-i18n="Mark out">Mark out</button>
       <button id="cutTake" class="btn ghost-sm hidden" type="button"
               title="trim the file you are watching — no download" data-i18n-title="trim the file you are watching — no download" data-i18n="Cut this take">Cut this take</button>
       <button id="playClose" class="btn ghost-sm" data-i18n="Close">Close</button>

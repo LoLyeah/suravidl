@@ -173,6 +173,8 @@ def test_ux08_stopped_filter_qstat_and_danger_delete():
                                          CSS.index("}", CSS.index(".qstate .qstat"))]
     # Execute renderQueueActions() in node to confirm Stopped pill visibility & counts
     fn = _fn(APP, "function renderQueueActions(")
+    sum_fn = _fn(APP, "function sumActiveSpeed(")
+    hb_fn = _fn(APP, "function humanBytes(")
     bucket_fn = _fn(APP, "function queueBucket(")
     script = f"""
 const QUEUE_BUCKETS = {{ filed: ["completed"], error: ["error", "interrupted"], stopped: ["cancelled", "paused"] }};
@@ -203,6 +205,8 @@ const map = {{
 }};
 const $ = (id) => map[id] || null;
 {bucket_fn}
+{hb_fn}
+{sum_fn}
 {fn}
 renderQueueActions([
   {{ status: "downloading" }},

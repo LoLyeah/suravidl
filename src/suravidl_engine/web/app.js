@@ -1155,10 +1155,27 @@ const STRINGS = { en: {}, id: {
   "Drop link to probe — or multiple links for Batch": "Jatuhkan tautan untuk diperiksa — atau beberapa tautan untuk Batch",
   "clip cleared": "klip dihapus",
   "Keyboard shortcuts": "Pintasan keyboard",
-  "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; Esc closes any dialog.": "Enter memeriksa tautan; Ctrl/Cmd+Enter langsung memeriksa dan mengunduh kualitas terbaik; / memfokuskan kotak tautan atau pencarian; Alt+1–4 berpindah tab; Ctrl/Cmd+S menyimpan Pengaturan; Esc menutup dialog.",
+  "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; ? opens shortcuts help; Esc closes any dialog.": "Enter memeriksa tautan; Ctrl/Cmd+Enter langsung memeriksa dan mengunduh kualitas terbaik; / memfokuskan kotak tautan atau pencarian; Alt+1–4 berpindah tab; Ctrl/Cmd+S menyimpan Pengaturan; ? membuka bantuan pintasan; Esc menutup dialog.",
   "Find a setting": "Cari pengaturan",
   "Find a setting… (e.g. proxy, subtitles, cookies)": "Cari pengaturan… (mis. proxy, takarir, cookie)",
-  "No matching settings": "Tidak ada pengaturan yang cocok"
+  "No matching settings": "Tidak ada pengaturan yang cocok",
+  "{n} running · {speed}": "{n} berjalan · {speed}",
+  "Defaults": "Bawaan",
+  "Reset to defaults": "Kembalikan ke bawaan",
+  "Resets download, media, network and yt-dlp options to defaults. Your folder, theme, language and cookies stay as they are.": "Mengembalikan opsi unduhan, media, jaringan, dan yt-dlp ke bawaan. Folder, tema, bahasa, dan cookie tetap disimpan.",
+  "Reset download and yt-dlp settings to defaults? Your folder, theme, and cookies stay as they are.": "Kembalikan pengaturan unduhan dan yt-dlp ke bawaan? Folder, tema, dan cookie tetap disimpan.",
+  "Settings reset to defaults": "Pengaturan dikembalikan ke bawaan",
+  "Already saved": "Sudah tersimpan",
+  "Recent links": "Tautan terbaru",
+  "Clear recent": "Hapus riwayat",
+  "recent links cleared": "riwayat tautan dihapus",
+  "Probe (Enter)": "Cek (Enter)",
+  "Download now (Ctrl+Enter)": "Unduh sekarang (Ctrl+Enter)",
+  "Save (Ctrl+S)": "Simpan (Ctrl+S)",
+  "Mark trim start": "Tandai awal potongan",
+  "Mark trim end": "Tandai akhir potongan",
+  "More options": "Opsi lainnya",
+  "Less options": "Sembunyikan opsi"
 } };
 /* i18n-dicts:end */
 let LANG = CFG.language === "id" ? "id" : "en";
@@ -1516,7 +1533,7 @@ function syncToastLane() {
   if (!host) return;
   const vh = window.innerHeight;
   let top = Infinity;
-  for (const el of document.querySelectorAll(".transport, #panel-settings .modal-foot")) {
+  for (const el of document.querySelectorAll(".transport, #panel-settings .modal-foot, #panel-ytdlp .foot-row")) {
     const r = el.getBoundingClientRect();
     if (r.height < 8 || r.top > vh || r.bottom < 0) continue;   // hidden or gone
     if (r.bottom < vh - 140) continue;                          // in the flow, not docked
@@ -1551,6 +1568,7 @@ function toast(msg, kind = "ok", opts) {
       .find((n) => n.dataset && n.dataset.toastKey === key && !n.classList.contains("leaving"));
     if (existing) {
       existing.className = "toast " + kind;
+      if (existing.dataset) existing.dataset.sticky = (opts && opts.sticky) ? "1" : "";
       const msgEl = existing.querySelector(".tmsg");
       if (msgEl) msgEl.textContent = msg;
       clearTimeout(existing._dismissTimer);
@@ -1561,8 +1579,20 @@ function toast(msg, kind = "ok", opts) {
       return existing;
     }
   }
+  // Cap active non-sticky toasts at 3 (oldest info toast dropped first; sticky preserved)
+  if (!(opts && opts.sticky) && lane && lane.querySelectorAll) {
+    const activeNonSticky = [...lane.querySelectorAll(".toast")]
+      .filter((n) => !(n.classList && n.classList.contains("leaving")) && (!n.dataset || n.dataset.sticky !== "1"));
+    while (activeNonSticky.length >= 3) {
+      const infoIdx = activeNonSticky.findIndex((n) => n.classList && n.classList.contains("info"));
+      const victimIdx = infoIdx >= 0 ? infoIdx : 0;
+      const [victim] = activeNonSticky.splice(victimIdx, 1);
+      if (victim) dismiss(victim);
+    }
+  }
   const box = el("div", "toast " + kind);
   if (key && box.dataset) box.dataset.toastKey = key;
+  if (opts && opts.sticky && box.dataset) box.dataset.sticky = "1";
   box.append(el("span", "dot"));
   box.append(el("span", "tmsg", msg));
   const actions = opts && opts.actions;
@@ -2192,6 +2222,8 @@ function relabelUI() {
   if ($("settingsSearch") && $("settingsSearch").value.trim() && typeof filterSettings === "function") {
     filterSettings();
   }
+  if (typeof syncProbeMore === "function") syncProbeMore();
+  if (typeof renderRecentLinks === "function") renderRecentLinks();
 }
 
 /** A rebuilt row is a repainted row: stamping every live row stale makes the
@@ -2467,6 +2499,7 @@ function renderAudioLangRow(info) {
     btn.onclick = () => {
       AUDIO_LANG = val;
       renderAudioLangRow(info);
+      if (typeof syncProbeMore === "function") syncProbeMore();
     };
     box.append(btn);
   }
@@ -2687,14 +2720,15 @@ function renderChapterChips(info) {
       if (lit) {
         $("ovClipStart").value = "";
         $("ovClipEnd").value = "";
-        toast(t("clip cleared"));
+        toast(t("clip cleared"), "ok", { key: "clip" });
       } else {
         $("ovClipStart").value = start;
         $("ovClipEnd").value = end;
-        toast(t("clip: {name}", { name: ch.title || start }));
+        toast(t("clip: {name}", { name: ch.title || start }), "ok", { key: "clip" });
       }
       syncChapterChipState();
       if (typeof renderOvCount === "function") renderOvCount();
+      if (typeof syncProbeMore === "function") syncProbeMore();
     };
     box.append(chip);
   }
@@ -2707,6 +2741,9 @@ function renderProbe(url, info) {
   LAST_PROBE = { url: url, info: info };
   PROBE_FAILED_URL = "";      // this link was read: no refusal stands
   PROBE_OK_URL = url;
+  if (typeof recordRecentLink === "function") {
+    recordRecentLink(url, info.title || url);
+  }
   syncStartState();           // the start controls come alive with the readout
   LAST_FAIL = null;
   $("probeCard").classList.remove("hidden");
@@ -2825,6 +2862,8 @@ function renderProbe(url, info) {
     }
     renderAudioLangRow({});
     syncPlaylistPicks(false);
+    if (typeof syncProbeMore === "function") syncProbeMore();
+    syncToastLane();
     return;
   }
 
@@ -2886,6 +2925,8 @@ function renderProbe(url, info) {
     tr.append(el("td", "muted", t("no formats found")));
     tb.append(tr);
   }
+  if (typeof syncProbeMore === "function") syncProbeMore();
+  syncToastLane();
 }
 
 /* ---------- jobs ---------- */
@@ -3780,6 +3821,16 @@ async function settleThenDelete(job) {
    The sieve made big queues readable; acting on them still meant one modal
    per row. Two counters do the bulk work — retry everything failed, clear
    everything filed — each behind its own single confirm. */
+function sumActiveSpeed(jobs) {
+  let total = 0;
+  for (const j of (jobs || [])) {
+    if (!ACTIVE.has(j.status)) continue;
+    const sp = j.progress && Number(j.progress.speed);
+    if (Number.isFinite(sp) && sp > 0) total += sp;
+  }
+  return total;
+}
+
 function renderQueueActions(jobs) {
   const list = jobs || [];
   // v0.46.7 "the brief": the queue answers its own question before you
@@ -3790,6 +3841,7 @@ function renderQueueActions(jobs) {
     counts[queueBucket(j.status)] += 1;
     if (j.status === "paused") pausedN += 1;
   }
+  const activeSpeed = counts.active ? sumActiveSpeed(list) : 0;
   const failed = counts.error;
   const filed = counts.filed;
   const filters = $("queueFilters");
@@ -3810,9 +3862,14 @@ function renderQueueActions(jobs) {
   const st = $("queueState");
   if (st) {
     const parts = [];
-    parts.push(counts.active
-      ? [t("{n} running", { n: counts.active }), "amber"]
-      : [t("nothing running"), "dim"]);
+    if (counts.active) {
+      const label = activeSpeed > 0
+        ? t("{n} running · {speed}", { n: counts.active, speed: humanBytes(activeSpeed) + "/s" })
+        : t("{n} running", { n: counts.active });
+      parts.push([label, "amber"]);
+    } else {
+      parts.push([t("nothing running"), "dim"]);
+    }
     if (counts.filed) parts.push([t("{n} filed", { n: counts.filed }), "green"]);
     if (counts.error) parts.push([t("{n} failed", { n: counts.error }), "rose"]);
     if (counts.stopped) parts.push([t("{n} stopped", { n: counts.stopped }), "dim"]);
@@ -5231,7 +5288,7 @@ function renderBins(list) {
   // v0.47.26: this ran on every 1.2s poll and re-created every .bin button,
   // whether or not anything had been filed — glass surfaces re-composited
   // once a second for nothing. Rebuild only when the rail really changed.
-  const sig = filed.slice(0, 8).map((j) => j.id + "|" + (j.title || "")).join("~");
+  const sig = filed.slice(0, 8).map((j) => j.id + "|" + (j.title || "")).join("~") + "|" + LANG;
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren();
@@ -6234,7 +6291,7 @@ const FAQ = [
   ["The window appears before the app is ready — is that normal?",
    "Yes: the window opens straight away while the engine starts behind it, so a second of the app's name on your theme background is expected (on a Mac, the app also no longer unpacks itself on every launch). If the engine ever fails to start, the window shows the reason instead of sitting blank."],
   ["Keyboard shortcuts",
-   "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; Esc closes any dialog."],
+   "Enter probes the link; Ctrl/Cmd+Enter checks and downloads best quality right away; / focuses the link or search box; Alt+1–4 switches tabs; Ctrl/Cmd+S saves Settings; ? opens shortcuts help; Esc closes any dialog."],
 ];
 
 function buildFaqList() {
@@ -6246,6 +6303,7 @@ function buildFaqList() {
   for (const [q, a, link] of FAQ) {
     const it = document.createElement("details");
     it.className = "faq-item";
+    if (q === "Keyboard shortcuts") it.dataset.faqKey = "shortcuts";
     const s = document.createElement("summary");
     s.textContent = t(q);
     const wrap = document.createElement("div");
@@ -6264,10 +6322,21 @@ function buildFaqList() {
     wireBayDoor(it, it.querySelector(".faq-body")));
 }
 
-function openFaq() {
+function openFaq(opts) {
   const box = $("faqList");
   if (box && !box.childElementCount) buildFaqList();
   openModal($("faqModal"));
+  if (opts && opts.section && box) {
+    const prev = box.querySelectorAll(".faq-item.is-focus");
+    prev.forEach((n) => n.classList.remove("is-focus"));
+    const item = box.querySelector(`.faq-item[data-faq-key="${opts.section}"]`);
+    if (item) {
+      item.open = true;
+      item.classList.add("is-focus");
+      if (item.scrollIntoView) item.scrollIntoView({ block: "nearest" });
+      setTimeout(() => item.classList.remove("is-focus"), 2400);
+    }
+  }
 }
 
 /* The two doors the guide's get-it step opens (v0.46.16). */
@@ -6401,6 +6470,7 @@ function tourShow(animateStep = false, dir = 1) {
   if (!step || !TOUR_ON) return;
   TOUR_DIR = dir < 0 ? -1 : 1;
   if (step.tab) showTab(step.tab);
+  if (step.tab === "download" && typeof showSub === "function") showSub("link");
   if (step.subtab) showSettingsTab(step.subtab);
   $("tourTitle").textContent = t(step.title);
   $("tourBody").textContent = t(step.body);
@@ -6864,9 +6934,14 @@ function markSettingsDirty(on) {
     foot.classList.toggle("is-clean", !on);
   }
   const yfoot = document.querySelector("#panel-ytdlp .foot-row");
-  if (yfoot) yfoot.classList.toggle("is-dirty", !!on);
+  if (yfoot) {
+    yfoot.classList.toggle("is-dirty", !!on);
+    yfoot.classList.toggle("is-clean", !on);
+  }
   const disc = $("setDiscard");
   if (disc) disc.classList.toggle("hidden", !on);
+  const ydisc = $("ytdlpDiscard");
+  if (ydisc) ydisc.classList.toggle("hidden", !on);
   const dmsg = on ? t("Unsaved changes · applies to new downloads") : "";
   if ($("setMsg") && (on || $("setMsg").dataset.dirtyMsg === "1")) {
     $("setMsg").textContent = dmsg;
@@ -7915,7 +7990,7 @@ async function saveAndToast(msgEl) {
     msgEl.textContent = "";
     $("setMsg").textContent = "";
     $("ytdlpMsg").textContent = "";
-    toast(t("Settings saved"));
+    toast(t("Settings saved"), "ok", { key: "saved" });
   } catch (e) {
     msgEl.textContent = t("save failed: {msg}", { msg: e.message });
   }
@@ -7923,12 +7998,79 @@ async function saveAndToast(msgEl) {
 
 $("setSave").onclick = () => saveAndToast($("setMsg"));
 $("ytdlpSave").onclick = () => saveAndToast($("ytdlpMsg"));
-if ($("setDiscard")) {
-  $("setDiscard").onclick = async () => {
-    await loadSettings();
-    toast(t("changes discarded"), "info");
+async function discardSettingsChanges() {
+  await loadSettings();
+  toast(t("changes discarded"), "info", { key: "discard" });
+}
+if ($("setDiscard")) $("setDiscard").onclick = discardSettingsChanges;
+if ($("ytdlpDiscard")) $("ytdlpDiscard").onclick = discardSettingsChanges;
+
+const SETTINGS_RESET_DEFAULTS = {
+  max_concurrent: 2,
+  open_dir_on_complete: false,
+  auto_resume: true,
+  default_preset: "",
+  filename_template: "%(title).100B [%(id)s].%(ext)s",
+  filename_length: "standard",
+  subtitles_mode: "off",
+  subtitles_langs: "en",
+  subtitles_auto: false,
+  subtitles_to_srt: false,
+  embed_metadata: false,
+  embed_thumbnail: false,
+  rate_limit: "",
+  subfolders: "off",
+  video_container: "auto",
+  live_from_start: false,
+  fragments: 1,
+  retries: 10,
+  max_downloads: 0,
+  proxy: "",
+  archive: false,
+  skip_duplicates: true,
+  sponsorblock_mode: "off",
+  sponsorblock_categories: "sponsor, selfpromo",
+  raw_args_enabled: false,
+  raw_args: "",
+  verbose: false,
+  ip_version: "auto",
+  no_check_certificates: false,
+  sleep_requests: 0,
+  geo_bypass: false,
+  geo_bypass_country: "",
+  extractor_args: "",
+};
+
+if ($("resetDefaultsBtn")) {
+  $("resetDefaultsBtn").onclick = async () => {
+    const ok = await askConfirm(
+      t("Reset download and yt-dlp settings to defaults? Your folder, theme, and cookies stay as they are."),
+      { okText: t("Reset to defaults"), danger: true },
+    );
+    if (!ok) return;
+    try {
+      await api("/settings", {
+        method: "POST",
+        body: JSON.stringify(SETTINGS_RESET_DEFAULTS),
+      });
+      await loadSettings();
+      renderRawAccess(false);
+      if (typeof syncMediaDeps === "function") syncMediaDeps();
+      if (typeof renderTemplatePreview === "function") renderTemplatePreview();
+      markSettingsDirty(false);
+      toast(t("Settings reset to defaults"), "ok", { key: "saved" });
+    } catch (e) {
+      toast(t("save failed: {msg}", { msg: e.message }), "bad");
+    }
   };
 }
+
+window.addEventListener("beforeunload", (e) => {
+  if (!ANDROID() && SETTINGS_DIRTY) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 if ($("openAdvancedBtn")) {
   $("openAdvancedBtn").onclick = () => {
     showTab("settings");
@@ -8021,7 +8163,10 @@ $("testCookies").onclick = testCookies;
 window.suravidlShared = (url) => {
   if (!url || typeof url !== "string") return;
   showTab("download");
+  showSub("link");
   $("url").value = url.trim();
+  syncUrlActions();
+  syncStartState();
   // Settings → "A link shared to the app downloads at once": the share is the
   // whole instruction, so do not stop at the format list (v0.47.28)
   if (SETTINGS_SNAPSHOT && SETTINGS_SNAPSHOT.quick_share) { quickStart(); return; }
@@ -8727,15 +8872,144 @@ function buildBatchPayload(urls) {
   return body;
 }
 
+/* ---------- UX3-05: session-only recent probed links ---------- */
+const RECENT_LINKS_KEY = "suravidl.recent_links";
+const RECENT_LINKS_MAX = 5;
+
+function loadRecentLinks() {
+  try {
+    const raw = sessionStorage.getItem(RECENT_LINKS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x) => x && typeof x.url === "string" && x.url.trim())
+      .slice(0, RECENT_LINKS_MAX)
+      .map((x) => ({ url: x.url.trim(), title: String(x.title || x.url).trim() }));
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveRecentLinks(list) {
+  try {
+    sessionStorage.setItem(RECENT_LINKS_KEY, JSON.stringify(list.slice(0, RECENT_LINKS_MAX)));
+  } catch (_) { /* sessionStorage unavailable */ }
+}
+
+function recordRecentLink(url, title) {
+  const cleanUrl = String(url || "").trim();
+  if (!cleanUrl) return;
+  const cleanTitle = String(title || cleanUrl).trim() || cleanUrl;
+  const next = [{ url: cleanUrl, title: cleanTitle }]
+    .concat(loadRecentLinks().filter((x) => x.url !== cleanUrl))
+    .slice(0, RECENT_LINKS_MAX);
+  saveRecentLinks(next);
+  renderRecentLinks();
+  syncUrlActions();
+}
+
+function clearRecentLinks() {
+  try { sessionStorage.removeItem(RECENT_LINKS_KEY); } catch (_) {}
+  closeRecentPopover();
+  renderRecentLinks();
+  syncUrlActions();
+  toast(t("recent links cleared"), "info", { key: "recent" });
+}
+
+function closeRecentPopover() {
+  const pop = $("recentPopover");
+  const btn = $("urlRecentBtn");
+  if (pop) pop.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function openRecentPopover() {
+  const list = loadRecentLinks();
+  const pop = $("recentPopover");
+  const btn = $("urlRecentBtn");
+  if (!pop || !list.length) return;
+  renderRecentLinks();
+  pop.classList.remove("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function renderRecentLinks() {
+  const box = $("recentList");
+  const clearBtn = $("recentClearBtn");
+  const headLbl = document.querySelector("#recentPopover .recent-head .lbl");
+  if (headLbl) headLbl.textContent = t("Recent links");
+  if (clearBtn) clearBtn.textContent = t("Clear recent");
+  if (!box) return;
+  const list = loadRecentLinks();
+  box.replaceChildren();
+  if (!list.length) {
+    closeRecentPopover();
+    return;
+  }
+  for (const item of list) {
+    const b = el("button", "recent-item");
+    b.type = "button";
+    b.setAttribute("role", "option");
+    b.title = item.url;
+    b.append(el("span", "recent-title", item.title));
+    b.append(el("span", "recent-url mono", item.url));
+    b.onclick = () => {
+      closeRecentPopover();
+      if ($("url")) {
+        $("url").value = item.url;
+        PROBE_FAILED_URL = "";
+        PROBE_OK_URL = "";
+        syncUrlActions();
+        renderMultiHint();
+        syncStartState();
+      }
+      doProbe();
+    };
+    box.append(b);
+  }
+}
+
+/* ---------- UX3-07: mobile probe collapsible options ---------- */
+let PROBE_MORE_OPEN = false;
+
+function syncProbeMore() {
+  const btn = $("probeMoreBtn");
+  const body = $("probeMoreBody");
+  if (!btn || !body) return;
+  const rows = [$("audioLangRow"), $("subsRow"), $("chapterRow")].filter(Boolean);
+  const anyVisible = rows.some((r) => !r.classList.contains("hidden"));
+  if (!anyVisible) {
+    btn.classList.add("hidden");
+    body.classList.remove("is-open");
+    btn.setAttribute("aria-expanded", "false");
+    return;
+  }
+  btn.classList.remove("hidden");
+  body.classList.toggle("is-open", PROBE_MORE_OPEN);
+  btn.setAttribute("aria-expanded", PROBE_MORE_OPEN ? "true" : "false");
+  let active = 0;
+  if (AUDIO_LANG) active += 1;
+  if ($("ovSubLangs") && $("ovSubLangs").value.trim()) active += 1;
+  if ($("ovClipStart") && $("ovClipStart").value.trim()) active += 1;
+  const label = PROBE_MORE_OPEN ? t("Less options") : t("More options");
+  btn.textContent = (!PROBE_MORE_OPEN && active > 0) ? `${label} (${active})` : label;
+}
+
 /* ---------- UX2-04: inline Clear/Paste + window drag-and-drop ---------- */
 function syncUrlActions() {
   const inp = $("url");
   const pasteBtn = $("urlPasteBtn");
   const clearBtn = $("urlClearBtn");
+  const recentBtn = $("urlRecentBtn");
   if (!inp) return;
   const has = !!inp.value.trim();
   if (pasteBtn) pasteBtn.classList.toggle("hidden", has);
   if (clearBtn) clearBtn.classList.toggle("hidden", !has);
+  if (recentBtn) {
+    const showRecent = !has && loadRecentLinks().length > 0;
+    recentBtn.classList.toggle("hidden", !showRecent);
+    if (!showRecent) closeRecentPopover();
+  }
 }
 
 function resetUrlEntry() {
@@ -8750,8 +9024,14 @@ function resetUrlEntry() {
   CHAPTERS = [];
   PLAYLIST = null;
   PLAYLIST_NONE = false;
+  if ($("ovTitle")) $("ovTitle").value = "";
+  if ($("ovArtist")) $("ovArtist").value = "";
+  if ($("ovClipStart")) $("ovClipStart").value = "";
+  if ($("ovClipEnd")) $("ovClipEnd").value = "";
   if ($("ovSplit")) $("ovSplit").checked = false;
   if ($("ovSplitField")) $("ovSplitField").hidden = true;
+  if (typeof syncChapterChipState === "function") syncChapterChipState();
+  if (typeof renderOvCount === "function") renderOvCount();
   if ($("probeCard")) $("probeCard").classList.add("hidden");
   if ($("browserOffer")) $("browserOffer").classList.add("hidden");
   if ($("extOffer")) $("extOffer").classList.add("hidden");
@@ -8766,7 +9046,7 @@ function resetUrlEntry() {
   const emptyCard = $("dlEmpty");
   if (emptyCard) emptyCard.classList.remove("hidden");
   setFormatsHead(false);
-  setScopes("off", { say: "feed the deck a link — the probe fills these" });
+  setScopes("off", { src: "—", fmt: "—", size: "—", say: "feed the deck a link — the probe fills these" });
   renderMultiHint();
   syncStartState();
   renderTake();
@@ -8792,8 +9072,43 @@ function isUrlDrag(dt) {
 
 function initUrlActions() {
   syncUrlActions();
+  renderRecentLinks();
   const clearBtn = $("urlClearBtn");
   if (clearBtn) clearBtn.onclick = resetUrlEntry;
+  const recentBtn = $("urlRecentBtn");
+  if (recentBtn) {
+    recentBtn.onclick = (e) => {
+      e.stopPropagation();
+      const pop = $("recentPopover");
+      if (pop && !pop.classList.contains("hidden")) closeRecentPopover();
+      else openRecentPopover();
+    };
+  }
+  const recentClearBtn = $("recentClearBtn");
+  if (recentClearBtn) recentClearBtn.onclick = clearRecentLinks;
+  const urlInp = $("url");
+  if (urlInp) {
+    urlInp.addEventListener("focus", () => {
+      if (!urlInp.value.trim() && loadRecentLinks().length) openRecentPopover();
+    });
+    urlInp.addEventListener("input", () => {
+      if (urlInp.value.trim()) closeRecentPopover();
+    });
+    urlInp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeRecentPopover();
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const wrap = document.querySelector(".url-wrap");
+    if (wrap && !wrap.contains(e.target)) closeRecentPopover();
+  });
+  const moreBtn = $("probeMoreBtn");
+  if (moreBtn) {
+    moreBtn.onclick = () => {
+      PROBE_MORE_OPEN = !PROBE_MORE_OPEN;
+      syncProbeMore();
+    };
+  }
   const pasteBtn = $("urlPasteBtn");
   if (pasteBtn) {
     pasteBtn.onclick = async () => {
@@ -8832,19 +9147,33 @@ function initUrlActions() {
   let dragDepth = 0;
   const card = document.querySelector(".paste-card");
   const hint = $("dropHint");
+  const globalBanner = $("globalDropBanner");
   const hideDrop = () => {
     dragDepth = 0;
     if (card) card.classList.remove("drop-active");
     if (hint) { hint.classList.add("hidden"); hint.textContent = ""; }
+    if (globalBanner) { globalBanner.classList.add("hidden"); globalBanner.textContent = ""; }
   };
   window.addEventListener("dragenter", (e) => {
     if (!isUrlDrag(e.dataTransfer)) return;
     e.preventDefault();
     dragDepth += 1;
-    if (card) card.classList.add("drop-active");
-    if (hint) {
-      hint.textContent = t("Drop link to probe — or multiple links for Batch");
-      hint.classList.remove("hidden");
+    const msg = t("Drop link to probe — or multiple links for Batch");
+    const cardVisible = !!(card && card.offsetParent !== null);
+    if (cardVisible) {
+      if (card) card.classList.add("drop-active");
+      if (hint) {
+        hint.textContent = msg;
+        hint.classList.remove("hidden");
+      }
+      if (globalBanner) { globalBanner.classList.add("hidden"); globalBanner.textContent = ""; }
+    } else {
+      if (card) card.classList.remove("drop-active");
+      if (hint) { hint.classList.add("hidden"); hint.textContent = ""; }
+      if (globalBanner) {
+        globalBanner.textContent = msg;
+        globalBanner.classList.remove("hidden");
+      }
     }
   });
   window.addEventListener("dragover", (e) => {
@@ -8894,12 +9223,16 @@ function handleAppShortcut(e) {
   if (openOverlay) return false;
   const key = String(e.key || "");
   const tab = (document.body && document.body.dataset && document.body.dataset.tab) || "download";
-  // Ctrl/Cmd+S saves Settings / yt-dlp when active and dirty
+  // Ctrl/Cmd+S saves Settings / yt-dlp when active (and swallows browser Save when clean)
   if ((e.ctrlKey || e.metaKey) && !e.altKey && key.toLowerCase() === "s") {
-    if ((tab === "settings" || tab === "ytdlp") && SETTINGS_DIRTY) {
+    if (tab === "settings" || tab === "ytdlp") {
       e.preventDefault();
-      const saveBtn = tab === "ytdlp" ? $("ytdlpSave") : $("setSave");
-      if (saveBtn) saveBtn.click();
+      if (SETTINGS_DIRTY) {
+        const saveBtn = tab === "ytdlp" ? $("ytdlpSave") : $("setSave");
+        if (saveBtn) saveBtn.click();
+      } else {
+        toast(t("Already saved"), "info", { key: "saved" });
+      }
       return true;
     }
     return false;
@@ -8909,6 +9242,12 @@ function handleAppShortcut(e) {
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
                  !!(tgt && tgt.isContentEditable);
   if (typing) return false;
+  // ? opens FAQ straight to keyboard shortcuts
+  if (key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    openFaq({ section: "shortcuts" });
+    return true;
+  }
   // Alt+1..4 switches Download / Queue / Settings / yt-dlp
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^[1-4]$/.test(key)) {
     const idx = Number(key) - 1;
@@ -8918,7 +9257,7 @@ function handleAppShortcut(e) {
       return true;
     }
   }
-  // / focuses the current tab's primary link or search input
+  // / focuses the current tab's primary link or search input (only when visible)
   if (key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     let target = null;
     if (tab === "download") {
@@ -8932,7 +9271,7 @@ function handleAppShortcut(e) {
     } else if (tab === "ytdlp") {
       target = $("optionsSearch");
     }
-    if (target) {
+    if (target && target.offsetParent !== null) {
       e.preventDefault();
       target.focus();
       return true;
@@ -8990,7 +9329,11 @@ function filterSettings() {
         if (old) old.remove();
         continue;
       }
-      const bits = [f.textContent || ""];
+      let tag = f.querySelector(":scope > .search-tag");
+      const rawText = (f.childNodes && typeof f.childNodes.length === "number")
+        ? Array.from(f.childNodes).filter((n) => n !== tag).map((n) => n.textContent || "").join(" ")
+        : (f.textContent || "");
+      const bits = [rawText, sectionLabel];
       for (const ctrl of f.querySelectorAll("input, select, textarea")) {
         if (ctrl.placeholder) bits.push(ctrl.placeholder);
         if (ctrl.getAttribute("aria-label")) bits.push(ctrl.getAttribute("aria-label"));
@@ -8998,7 +9341,6 @@ function filterSettings() {
       }
       const hay = bits.join(" ").toLowerCase();
       const hit = hay.includes(q);
-      let tag = f.querySelector(":scope > .search-tag");
       if (hit) {
         if (!tag) {
           tag = el("span", "chip search-tag", sectionLabel);
@@ -9396,6 +9738,9 @@ function editAndRetry(j) {
   const hasOv = !!(j.preset || Object.keys(ov).length);
   renderOvCount();
   showTab("download");
+  showSub("link");
+  syncUrlActions();
+  syncStartState();
   if ($("ovBlock")) $("ovBlock").open = hasOv;
   if ($("url")) $("url").focus({ preventScroll: true });
   const unsupported = /unsupported url|no (suitable )?extractor/i.test(j.error || "");

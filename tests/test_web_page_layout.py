@@ -55,7 +55,9 @@ def test_the_sticky_save_bar_keeps_the_cards_shape():
     """It used to be a full-width opaque slab, which squared off the card's
     bottom corners and made the whole panel look like a modal sheet."""
     foot = CSS.split("#panel-settings .modal-foot {", 1)[1].split("}", 1)[0]
-    assert "position: sticky" in foot, "Save must stay in reach"
+    dirty = CSS.split("#panel-settings .modal-foot.is-dirty,", 1)[1].split("}", 1)[0]
+    assert "position: static" in foot, "Clean Save bar sits in-flow (UX3-01)"
+    assert "position: sticky" in dirty, "Dirty Save bar stays in reach"
     assert "var(--glass-bg-strong)" in foot, "the bar keeps the card's glass"
     assert "var(--panel-solid)" not in foot, "no opaque slab over the glass"
     # v0.45.19: the floating shape (full border + 14px radius) replaced the

@@ -902,10 +902,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
      v0.47.28 regression (the owner'"'"'s screenshot). `auto` + a min-width keeps
      the row layout honest and lets the field stay one line everywhere. */
   width: 100%; flex: 1 1 auto; min-width: 0; font-size: 14px;
-  padding: 12px 68px 12px 14px; border-radius: 10px;
+  padding: 12px 102px 12px 14px; border-radius: 10px;
+}
+.url-acts {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: 4px;
 }
 .url-act {
-  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  position: static; transform: none;
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 28px; min-width: 28px; padding: 0 9px;
   border-radius: 7px; border: 1px solid var(--line-soft);
@@ -917,6 +921,51 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 @media (hover: hover) { .url-act:hover { color: var(--text); border-color: var(--accent-line); } }
 .url-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .url-act.url-clear { width: 28px; padding: 0; font-size: 17px; }
+.url-act.url-recent { width: 28px; padding: 0; }
+.url-act.url-recent .ico, .url-act.url-recent svg { width: 14px; height: 14px; }
+.recent-pop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 45;
+  padding: 8px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow);
+}
+.recent-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 2px 6px 6px; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px;
+}
+.recent-head .lbl { margin: 0; }
+.recent-list { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; }
+.recent-item {
+  display: grid; gap: 1px; width: 100%; text-align: left; cursor: pointer;
+  padding: 7px 8px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--text);
+  transition: background var(--t-fast) var(--e-out), border-color var(--t-fast) var(--e-out);
+}
+@media (hover: hover) { .recent-item:hover { background: var(--glass-bg); border-color: var(--accent-line); } }
+.recent-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.recent-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-url { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.global-drop-banner {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 90; pointer-events: none; max-width: calc(100vw - 24px);
+  padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--accent-line); background: var(--glass-bg-strong);
+  color: var(--accent-ink); font-size: 12.5px; font-weight: 600; text-align: center;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow);
+}
+.probe-more-btn { margin: 0 0 10px; }
+.probe-more-body { display: contents; }
+@media (max-width: 599px) {
+  .probe-more-btn:not(.hidden) { display: inline-flex; align-items: center; gap: 6px; }
+  .probe-more-body { display: none; }
+  .probe-more-body.is-open { display: block; }
+}
+.faq-item.is-focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
 .drop-hint { margin: 6px 0 6px; font-size: 12px; color: var(--accent-ink); }
 .paste-card.drop-active {
   border-color: var(--accent-line);
@@ -1606,8 +1655,9 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
   border-color: var(--accent-line); background: var(--accent-soft);
   padding: 2px 7px;
 }
+#subwrap.is-searching .field.row.search-match { flex-wrap: wrap; }
 #subwrap.is-searching .field.row.search-match .search-tag {
-  grid-column: 1 / -1; margin-bottom: 2px;
+  flex: 0 0 100%; margin-bottom: 2px;
 }
 /* sub-tab swaps dress like the big ones — they were the only navigation in
    the app with no transition at all (2026-09-30). v0.39.12: opacity-only,
@@ -1629,7 +1679,7 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
   white-space: pre-wrap; word-break: break-word;
 }
 #panel-settings .modal-foot {
-  position: sticky; z-index: 3; bottom: 12px;
+  position: static; z-index: 3; bottom: 12px;
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 14px 0 0; padding: 12px 14px;
   border: 1px solid var(--line); border-radius: 14px;
@@ -1645,11 +1695,16 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
   transition: border-color var(--t-fast) var(--e-out), opacity var(--t-fast) var(--e-out),
               background var(--t-fast) var(--e-out);
 }
-#panel-settings .modal-foot.is-clean {
+#panel-settings .modal-foot.is-clean,
+#panel-ytdlp .foot-row.is-clean {
+  position: static;
   background: var(--glass-bg);
   border-color: var(--line-soft);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-#panel-settings .modal-foot.is-clean .btn.prime {
+#panel-settings .modal-foot.is-clean .btn.prime,
+#panel-ytdlp .foot-row.is-clean .btn.prime {
   background: var(--glass-bg-strong);
   border-color: var(--line);
   color: var(--muted);
@@ -1658,6 +1713,7 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
 }
 #panel-settings .modal-foot.is-dirty,
 #panel-ytdlp .foot-row.is-dirty {
+  position: sticky; z-index: 3; bottom: 12px;
   border-color: var(--accent-line);
 }
 .set-group-lbl {
@@ -1700,10 +1756,9 @@ textarea::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb {
      killed its gloss, which put a visible rectangle around the whole settings
      panel. The owner asked for the border back off — this is the 0.47 shape. */
 }
-/* the yt-dlp tab's Save floats like Settings' (v0.45.12): its options
-   list runs long and Save used to scroll away */
+/* the yt-dlp tab's Save floats like Settings' when dirty (v0.45.12 / UX3-01) */
 #panel-ytdlp .foot-row {
-  position: sticky; z-index: 3; bottom: 12px;
+  position: static; z-index: 3; bottom: 12px;
   margin: 14px 0 0; padding: 12px 14px;
   border: 1px solid var(--line); border-radius: 14px;
   background: var(--glass-bg-strong);
@@ -2062,11 +2117,16 @@ footer .linkbtn { color: var(--accent-ink); }
      half-cut tab off the edge (2026-09-30 photo: "Auth" clipped) */
   .subtabs { flex-wrap: wrap; }
   #panel-settings .modal-foot {
-    position: sticky; z-index: 3;
+    position: static; z-index: 3;
     bottom: calc(var(--tabbar-h) + 8px + env(safe-area-inset-bottom));
     margin: 14px 0 0; padding: 12px 14px;
     border: 1px solid var(--line); border-radius: 14px;
     background: var(--glass-bg-strong);
+  }
+  #panel-settings .modal-foot.is-dirty,
+  #panel-ytdlp .foot-row.is-dirty {
+    position: sticky;
+    bottom: calc(var(--tabbar-h) + 8px + env(safe-area-inset-bottom));
   }
   /* phones frost the strip too since v0.45.12 — the fill:none fix made
      the blur actually render everywhere, and the owner asked for it */
@@ -2099,6 +2159,7 @@ footer .linkbtn { color: var(--accent-ink); }
   .get { min-height: 44px; padding: 10px 16px; }
   .url-act { min-height: 36px; min-width: 36px; }
   .url-act.url-clear { width: 36px; }
+  .url-act.url-recent { width: 36px; }
   button.chip { min-height: 44px; padding: 9px 12px; }
   .qrow .btn { min-height: 44px; padding: 9px 16px; }
   .pill { min-height: 30px; }
@@ -2242,11 +2303,8 @@ html[data-host="android"] .modal {
 /* the Settings Save strip used to stay solid on this host — the owner
    asked for the frost here too (2026-10-07); the transport's denser pour
    keeps the readout legible while content scrolls beneath it */
-html[data-host="android"] #panel-settings .modal-foot {
-  /* v0.45.20: the same material as the yt-dlp tab's Save, exactly. The
-     denser pour (panel-solid at 82%) was meant to keep the readout
-     legible, but on AMOLED it read as a solid black card next to the
-     yt-dlp Save's glass — the owner asked for the match (2026-10-07). */
+html[data-host="android"] #panel-settings .modal-foot.is-dirty,
+html[data-host="android"] #panel-ytdlp .foot-row.is-dirty {
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);

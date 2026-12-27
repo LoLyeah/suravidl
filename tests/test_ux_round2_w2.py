@@ -267,7 +267,7 @@ def test_ux2_06_chapter_toggle_and_immediate_preset_apply():
     assert "ovApply" not in init_ov
     assert "syncChapterChipState" in _fn(APP, "function renderChapterChips(")
     assert "aria-pressed" in _fn(APP, "function syncChapterChipState()")
-    assert 'toast(t("clip cleared"))' in _fn(APP, "function renderChapterChips(")
+    assert 'toast(t("clip cleared"), "ok", { key: "clip" })' in _fn(APP, "function renderChapterChips(")
 
 
 # --- UX2-07: Show-queue toast action + live tab title ----------------------
@@ -348,6 +348,9 @@ const document = {{
   querySelector: () => null,
 }};
 const showTab = (t) => {{ document.body.dataset.tab = t; events.push("tab:" + t); }};
+const t = (s) => s;
+const toast = (m) => events.push("toast:" + m);
+const openFaq = (opts) => events.push("faq:" + ((opts && opts.section) || ""));
 {fn}
 const fire = (opts) => {{
   const e = {{ key: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
@@ -371,11 +374,12 @@ console.log(JSON.stringify({{ events, rSlashDl, rAlt2, rSlashQ, rTyping, rCleanS
     out = json.loads(_run_node(script))
     assert out["events"] == [
         "focus:url", "tab:queue", "focus:queueSearch", "tab:settings",
-        "click:setSave", "tab:ytdlp", "click:ytdlpSave",
+        "toast:Already saved", "click:setSave", "tab:ytdlp", "click:ytdlpSave",
     ]
     assert out["rSlashDl"]["prevented"] is True
     assert out["rTyping"]["r"] is False
-    assert out["rCleanSave"]["r"] is False
+    assert out["rCleanSave"]["r"] is True
+    assert out["rCleanSave"]["prevented"] is True
     assert out["rDirtySave"]["prevented"] is True
     assert out["rYtdlpSave"]["prevented"] is True
 

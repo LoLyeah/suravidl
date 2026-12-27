@@ -490,9 +490,17 @@ class EngineService : Service() {
         if (j.pct > 0) bits.add("${j.pct}%")
         speedText(j.speed).takeIf { it.isNotEmpty() }?.let { bits.add(it) }
         etaText(j.eta).takeIf { it.isNotEmpty() }?.let { bits.add(it) }
-        if (j.status == "merging") bits.add("finishing up")
-        val text = if (bits.isEmpty()) "downloading…" else bits.joinToString(" · ")
-        val title = if (jobs.size > 1) "suravidl — ${jobs.size} downloading" else "suravidl — downloading"
+        if (j.status == "merging") bits.add(if (isId) "menyelesaikan" else "finishing up")
+        val text = if (bits.isEmpty()) {
+            if (isId) "mengunduh…" else "downloading…"
+        } else {
+            bits.joinToString(" · ")
+        }
+        val title = if (jobs.size > 1) {
+            if (isId) "suravidl — ${jobs.size} mengunduh" else "suravidl — ${jobs.size} downloading"
+        } else {
+            if (isId) "suravidl — mengunduh" else "suravidl — downloading"
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL).apply {
             setContentTitle(title)
             setContentText(text)
@@ -524,14 +532,22 @@ class EngineService : Service() {
     }
 
     private fun updateCount(jobs: List<JobBit>?) {
+        val isId = isIndonesian()
         val notification = if (engineError != null) {
+            val first = engineError!!.lineSequence().first()
             buildNotification(
-                "engine failed — log saved (${engineError!!.lineSequence().first()})", openApp = true)
+                if (isId) "mesin gagal — log disimpan ($first)"
+                else "engine failed — log saved ($first)",
+                openApp = true)
         } else {
             when {
-                jobs == null -> buildNotification("starting engine…", openApp = true)
+                jobs == null -> buildNotification(
+                    if (isId) "menyiapkan mesin…" else "starting engine…",
+                    openApp = true)
                 jobs.isEmpty() -> buildNotification(
-                    "engine running — no active downloads", openApp = true, allowQuit = true)
+                    if (isId) "mesin berjalan — tidak ada unduhan aktif"
+                    else "engine running — no active downloads",
+                    openApp = true, allowQuit = true)
                 else -> buildProgress(jobs)
             }
         }
