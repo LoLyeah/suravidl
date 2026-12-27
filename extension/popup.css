@@ -19,7 +19,7 @@
   --bg: #0f1216;
   --text: #e8eaed;
   --muted: #a8b1bd;
-  --dim: #7f8a97;
+  --dim: #8d98a6;
   --line: rgba(232, 236, 240, .12);
   --line-soft: rgba(232, 236, 240, .07);
   --glass-bg: rgba(232, 236, 240, .05);
@@ -49,6 +49,7 @@
 * { box-sizing: border-box; }
 
 html, body { margin: 0; }
+[hidden] { display: none !important; }
 
 body {
   width: 340px;
@@ -104,9 +105,9 @@ header { display: flex; align-items: center; gap: 8px; }
 }
 .plate.quiet { box-shadow: inset 0 1px 0 var(--inset-hi); }
 
-.site { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
-.site img { width: 16px; height: 16px; }
-.site span { font-size: 12px; color: var(--muted); }
+.site { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; min-width: 0; }
+.site img { width: 16px; height: 16px; flex: none; }
+.site span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 .sub a { color: var(--accent2); text-decoration: underline; text-underline-offset: 3px; }
@@ -135,10 +136,14 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 }
 .stream:first-child { margin-top: 0; }
 .pickline {
-  display: flex; align-items: center; gap: 9px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px;
   min-width: 0; cursor: pointer;
 }
-.pickline .ssay { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickline .ssay { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickline .sdetail {
+  flex: 0 0 100%; padding-left: 24px;
+  font-size: 11px; line-height: 1.3; color: var(--muted); white-space: normal;
+}
 .pickline input {
   /* a checkbox, drawn as a checkbox: this list is multi-select, and a
      circle promises a single choice (v0.5.12) */
@@ -155,7 +160,9 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 .pickline input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stream:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .more {
-  flex: none; border: 1px solid var(--line-soft); background: transparent;
+  flex: none; min-width: 24px; min-height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line-soft); background: transparent;
   color: var(--dim); border-radius: 8px; padding: 2px 7px; cursor: pointer;
   font-family: "Archivo", system-ui, sans-serif;
   font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
@@ -204,14 +211,29 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 }
 .cmeta { display: grid; gap: 3px; min-width: 0; }
 .cline { font-size: 12.5px; font-weight: 600; }
-.cacts { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.cacts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cdl, .cqual {
-  background: none; border: 0; padding: 0; cursor: pointer;
-  font-family: inherit; font-size: 11px;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 26px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  font-family: inherit; font-size: 11px; line-height: 1;
+  transition: background-color var(--t-fast) var(--e-out), border-color var(--t-fast) var(--e-out),
+              opacity var(--t-fast) var(--e-out);
 }
-.cdl { font-weight: 600; color: var(--accent); }
-.cqual { color: var(--dim); }
-.cdl:hover, .cqual:hover { text-decoration: underline; }
+.cdl {
+  font-weight: 600; color: var(--accent);
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+}
+.cqual {
+  color: var(--muted);
+  background: var(--glass-bg); border: 1px solid var(--line-soft);
+}
+@media (hover: hover) {
+  .cdl:hover { background: rgba(232, 163, 62, .24); }
+  .cqual:hover { color: var(--text); border-color: var(--line); }
+}
+.cdl:disabled, .cqual:disabled { opacity: .6; pointer-events: none; }
+.cdl.busy, .cqual.busy { animation: breathe 1.1s ease-in-out infinite; }
+.cdl.busy:disabled, .cqual.busy:disabled { opacity: 1; }
 /* the list is the page's history, not a promise that it holds this video */
 .hint { margin: 9px 2px 0; font-size: 10.5px; line-height: 1.45; color: var(--dim); }
 
@@ -238,7 +260,7 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
   font-size: 11px; color: var(--dim);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.linksend { margin-top: 0; height: 28px; padding: 0 10px; font-size: 11.5px; }
+.ghost.linksend { margin-top: 0; height: 28px; min-height: 28px; padding: 0 10px; font-size: 11.5px; }
 
 /* a stream's parts hang under its master; the toggle line stays quiet */
 .stream.part { margin-left: 22px; }
@@ -299,14 +321,24 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 }
 
 /* ---------- v0.5.12: the mirror — the app's states, at the door ---------- */
+#recent h2 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 .recentlist { margin-top: 8px; display: grid; gap: 5px; }
 .recent-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+.recent-row.is-link {
+  width: calc(100% + 8px); border: 0; background: transparent; padding: 3px 4px; margin: -3px -4px;
+  border-radius: 6px; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--t-fast) var(--e-out);
+}
+@media (hover: hover) {
+  .recent-row.is-link:hover { background: var(--glass-bg-strong); }
+}
 .rdot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--dim); }
 .recent-row.st-downloading .rdot { background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
 .recent-row.st-merging .rdot { background: var(--accent); }
 .recent-row.st-completed .rdot { background: var(--ok); }
 .recent-row.st-failed .rdot,
-.recent-row.st-error .rdot { background: var(--err); }
+.recent-row.st-error .rdot,
+.recent-row.st-interrupted .rdot { background: var(--err); }
 .recent-row.st-queued .rdot { background: var(--muted); }
 .rname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rstate { margin-left: auto; flex: none; font-size: 11px; color: var(--dim); }

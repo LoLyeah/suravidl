@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <title>suravidl</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -62,12 +63,14 @@
         <p class="sub" data-i18n="Open the suravidl app, then try again.">Open the suravidl app, then try again.</p>
         <p class="sub getit"><span data-i18n="Not installed yet?">Not installed yet?</span>
           <a href="https://github.com/LoLyeah/suravidl#install" target="_blank" rel="noopener"
-             data-i18n="Get suravidl from GitHub ↗">Get suravidl from GitHub ↗</a></p>
+             data-i18n="Get suravidl from GitHub ↗">Get suravidl from GitHub ↗</a></p>
         <button class="ghost" id="retry" data-i18n="Try again">Try again</button>
       </section>
 
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+
       <section class="plate quiet" id="recent" hidden>
-        <h1 data-i18n="Recent downloads">Recent downloads</h1>
+        <h2 data-i18n="Recent downloads">Recent downloads</h2>
         <div class="recentlist" id="recentList"></div>
       </section>
 
@@ -82,8 +85,6 @@
         <p class="sub checking" id="pagelinksChecking" hidden data-i18n="Checking links…">Checking links…</p>
         <div class="linklist" id="pagelinksList"></div>
       </section>
-
-      <div class="status" id="status" role="status" aria-live="polite"></div>
     </div>
 
     <footer>

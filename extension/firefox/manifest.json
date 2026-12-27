@@ -19,7 +19,7 @@
   },
   "icons": { "48": "icons/icon48.png", "96": "icons/icon96.png" },
   "homepage_url": "https://github.com/LoLyeah/suravidl",
-  "options_ui": { "page": "options.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
   "browser_specific_settings": {
     "gecko": {
       "id": "suravidl@fritzkier.com",

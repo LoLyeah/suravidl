@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>suravidl — engine</title>
+    <title data-i18n="suravidl — engine">suravidl — engine</title>
     <link rel="stylesheet" href="popup.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
@@ -13,7 +13,7 @@
           <path d="M 62 8 H 194 A 54 54 0 0 1 248 62 V 194 A 54 54 0 0 1 194 248 H 62 A 54 54 0 0 1 8 194 V 62 A 54 54 0 0 1 62 8 Z" fill="var(--mark-tile)"/>
           <path d="M 90 48 H 166 A 12 12 0 0 1 178 60 V 160 H 216 L 128 224 L 40 160 H 78 V 60 A 12 12 0 0 1 90 48 Z M 104 71 L 104 137 Q 104 148 113 141.6 L 157 110.4 Q 166 104 157 97.6 L 113 66.4 Q 104 60 104 71 Z" fill="var(--mark-arrow)" fill-rule="evenodd"/>
         </svg>
-        <span>suravidl · engine</span>
+        <span data-i18n="suravidl · engine">suravidl · engine</span>
       </div>
 
       <h1 data-i18n="Connect the extension to your engine">Connect the extension to your engine</h1>
@@ -32,11 +32,11 @@
                  placeholder="from suravidl → Settings → Authentication"
                  data-i18n-ph="from suravidl → Settings → Authentication" />
           <button id="reveal" class="reveal" type="button"
-                  aria-label="Show the token" data-i18n="Show">Show</button>
+                  aria-label="Show the token" aria-pressed="false" data-i18n="Show">Show</button>
         </div>
         <p class="hint" data-i18n="In the app: Settings → Authentication → API token → Copy.">In the app: Settings → Authentication → API token → Copy.</p>
         <p class="hint warn" id="tokenWarn" hidden
-           data-i18n="No token saved: every download will be refused with 401 until you paste one here.">No token saved: every download will be refused with 401 until you paste one here.</p>
+           data-i18n="No token saved: every download will be refused until you paste one here.">No token saved: every download will be refused until you paste one here.</p>
 
         <div class="row">
           <button id="save" class="save" type="button" data-i18n="Save">Save</button>
@@ -47,7 +47,7 @@
       <footer>
         <span data-i18n="Not installed yet?">Not installed yet?</span>
         <a href="https://github.com/LoLyeah/suravidl#install" target="_blank" rel="noopener"
-           data-i18n="Get suravidl from GitHub ↗">Get suravidl from GitHub ↗</a>
+           data-i18n="Get suravidl from GitHub ↗">Get suravidl from GitHub ↗</a>
         <span class="ver" id="ver">v0.5.36</span>
       </footer>
     </main>

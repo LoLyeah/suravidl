@@ -44,6 +44,6 @@ def test_both_doors_remain_on_a_card():
     # app's own chooser for the same video
     assert 'dl.textContent = t("Download");' in POPUP
     assert 'q.textContent = t("Quality");' in POPUP
-    assert 'q.onclick = () => send(best.url, "quality");' in POPUP
+    assert 'q.onclick = () => send(best.url, "quality", undefined, q);' in POPUP
     assert "audioUrl: (audio || \"\")" in POPUP
     assert "audio_url: audioUrl || undefined" in BACKGROUND

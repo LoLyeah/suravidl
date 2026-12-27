@@ -39,6 +39,19 @@
   // has always reported this; the desktop shell now says it too, so the popup
   // can point at the page door instead of "nothing playing".
   let mseSaid = false;
+  let lastHref = String((typeof location !== "undefined" && location && location.href) || "");
+  function syncUrl() {
+    try {
+      const cur = String((typeof location !== "undefined" && location && location.href) || "");
+      if (cur && cur !== lastHref) {
+        lastHref = cur;
+        mseSaid = false;
+        posterLast = "";
+        seen.clear();
+        scannedKeys.clear();
+      }
+    } catch (_) {}
+  }
   function reportMse() {
     if (mseSaid) return;
     mseSaid = true;
@@ -98,6 +111,7 @@
   // chosen — then the attribute. No pattern prefilter: this is evidence.
   function sweep() {
     try {
+      syncUrl();
       let videoCount = 0;
       let singlePoster = "";
       for (const el of document.querySelectorAll(MEDIA_TAGS)) {
@@ -222,7 +236,19 @@
     if (api && api.runtime && api.runtime.onMessage &&
         typeof api.runtime.onMessage.addListener === "function") {
       api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-        if (!msg || msg.type !== "pageLinks") return false;
+        if (!msg) return false;
+        if (msg.type === "rescan") {
+          try {
+            syncUrl();
+            sweep();
+            scan();
+            sendResponse({ ok: true });
+          } catch (_) {
+            try { sendResponse({ ok: false }); } catch (__) {}
+          }
+          return false;
+        }
+        if (msg.type !== "pageLinks") return false;
         try {
           sendResponse({ links: collectPageLinks() });
         } catch (_) {

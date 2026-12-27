@@ -20,6 +20,15 @@ const ok = (cond, what) => {
   if (!cond) failures.push(what);
 };
 
+// Node 21+ exposes globalThis.navigator as a getter-only accessor, so a plain
+// assignment throws in strict-mode modules. Define it as a configurable data
+// property while a test stubs navigator.language, and restore it the same way.
+const setNavigator = (value) => {
+  Object.defineProperty(globalThis, "navigator", {
+    value, configurable: true, writable: true,
+  });
+};
+
 // -- a chrome stub with just enough surface ---------------------------------
 const listeners = { beforeRequest: [], beforeSendHeaders: [], headersReceived: [],
                     beforeRedirect: [], beforeSendHeadersSpec: null, menuClicks: [] };
@@ -2112,20 +2121,729 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
     await settle();
     const rows = nodeMap.recentList.children;
     ok(rows.length === 2, "UX2-01: recentList renders both error and failed jobs");
-    ok(rows[0].className === "recent-row st-error" && rows[0].children[2].textContent === "Failed",
-       "UX2-01: status 'error' renders class st-error and label 'Failed' (not 'Queued')");
-    ok(rows[1].className === "recent-row st-failed" && rows[1].children[2].textContent === "Failed",
-       "UX2-01: status 'failed' continues to render 'Failed'");
+    ok(rows[0].className === "recent-row st-error is-link" && rows[0].tagName === "button" &&
+       rows[0].children[2].textContent === "Failed",
+       "UX2-01: status 'error' renders clickable st-error button and label 'Failed' (not 'Queued')");
+    ok(rows[1].className === "recent-row st-failed is-link" && rows[1].tagName === "button" &&
+       rows[1].children[2].textContent === "Failed",
+       "UX2-01: status 'failed' continues to render clickable 'Failed'");
     ok(nodeMap.engine.disabled === false && nodeMap.engine.title === "Open suravidl" &&
-       nodeMap.engine.getAttribute("aria-label") === "Open suravidl",
-       "UX2-01: ready engine pill is enabled with Open suravidl tooltip and aria-label");
+       nodeMap.engine.getAttribute("aria-label") === "suravidl engine ready — Open suravidl",
+       "UX2-01: ready engine pill is enabled with Open suravidl tooltip and accessible aria-label");
     nodeMap.engine.onclick();
     ok(openedTabs.length === 1 && openedTabs[0] === "http://127.0.0.1:8787",
        "UX2-01: clicking ready engine pill opens ENGINE_BASE via tabs.create");
+    rows[0].onclick();
+    ok(openedTabs.length === 2 && openedTabs[1] === "http://127.0.0.1:8787",
+       "EXT-06: clicking a failed recent row opens ENGINE_BASE");
   } finally {
     globalThis.document = savedDoc;
     globalThis.browser = savedBrowser;
     globalThis.chrome = savedChrome;
+  }
+}
+
+// — EXT-22: Top 6 contracts (i18n parity, CSS guards, selection honesty,
+//   sendPageUrl recovery, Firefox Options/menus, cleanup, rescan, instant paint) —
+{
+  const popupHtml = readFileSync(join(here, "popup.html"), "utf8");
+  const popupCss = readFileSync(join(here, "popup.css"), "utf8");
+  const optsHtml = readFileSync(join(here, "options.html"), "utf8");
+  const optsJs = readFileSync(join(here, "options.js"), "utf8");
+  const ffManifest = JSON.parse(readFileSync(join(here, "firefox", "manifest.json"), "utf8"));
+  const pageSrc = readFileSync(join(here, "pagefind.js"), "utf8");
+
+  // 1. i18n completeness + dead-key gate (EN + ID)
+  const dict = new Function(i18nSrc + "\nreturn I18N;")();
+  const usedKeys = new Set();
+  for (const text of [popupHtml, optsHtml, popupSrc, optsJs]) {
+    for (const m of text.matchAll(/data-i18n(?:-ph)?="([^"]+)"/g)) usedKeys.add(m[1]);
+    for (const m of text.matchAll(/\bt\(\s*"([^"]+)"/g)) usedKeys.add(m[1]);
+  }
+  const swMatch = /const STATE_WORD = \{([\s\S]*?)\};/.exec(popupSrc);
+  if (swMatch) {
+    for (const m of swMatch[1].matchAll(/:\s*"([^"]+)"/g)) usedKeys.add(m[1]);
+  }
+  for (const m of optsJs.matchAll(/t\(hidden\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"\)/g)) {
+    usedKeys.add(m[1]);
+    usedKeys.add(m[2]);
+  }
+  const missingKeys = [...usedKeys].filter((k) => !(k in dict));
+  const deadKeys = Object.keys(dict).filter((k) => !usedKeys.has(k));
+  ok(missingKeys.length === 0, "EXT-22: no missing i18n keys (" + missingKeys.join(", ") + ")");
+  ok(deadKeys.length === 0, "EXT-22: no unused i18n keys (" + deadKeys.join(", ") + ")");
+  ok(dict["All qualities"] === "Semua kualitas", "EXT-08: 'All qualities' translates to ID");
+  ok(dict["Stopped"] === "Berhenti", "EXT-06: ID 'Stopped' matches app ('Berhenti')");
+  ok(dict["Interrupted"] === "Terputus", "EXT-06: ID 'Interrupted' translates to 'Terputus'");
+  ok(/Token API → Salin/.test(dict["In the app: Settings → Authentication → API token → Copy."]),
+     "EXT-08: ID pairing copy uses 'Token API → Salin'");
+  ok(!/API token/.test(dict["In the app: Settings → Authentication → API token → Copy. Paste it into the extension's options."]),
+     "EXT-08: ID popup pairing copy uses 'Token API' consistently");
+  ok(popupHtml.includes("GitHub\u00a0↗") && optsHtml.includes("GitHub\u00a0↗") &&
+     dict["Get suravidl from GitHub\u00a0↗"] === "Dapatkan suravidl dari GitHub\u00a0↗",
+     "EXT-08: GitHub arrow uses non-breaking space");
+
+  // 2. CSS cascade, [hidden], layout order, a11y landmarks, manifest flag, contrast
+  ok(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(popupCss),
+     "EXT-01: popup.css enforces [hidden] { display: none !important; }");
+  ok(/\.ghost\.linksend\s*\{[^}]*margin-top:\s*0;[^}]*height:\s*28px;/.test(popupCss),
+     "EXT-02: .ghost.linksend beats .ghost for margin-top and height");
+  ok(/\.cdl,\s*\.cqual\s*\{[^}]*min-height:\s*26px;/.test(popupCss),
+     "EXT-10: card buttons meet >=26px target height");
+  ok(/\.recent-row\.st-interrupted\s+\.rdot/.test(popupCss),
+     "EXT-06: interrupted status dot uses error color rule");
+  ok(popupHtml.indexOf('id="status"') < popupHtml.indexOf('id="recent"'),
+     "EXT-03: #status appears above #recent in popup.html");
+  ok(/<title>suravidl<\/title>/.test(popupHtml),
+     "EXT-17: popup.html defines a <title>");
+  ok(/<section[^>]*id="recent"[^>]*>\s*<h2\b/.test(popupHtml),
+     "EXT-17: #recent uses <h2> instead of a second <h1>");
+  ok(optsHtml.includes('data-i18n="suravidl — engine"') &&
+     optsHtml.includes('data-i18n="suravidl · engine"') &&
+     optsHtml.includes('aria-pressed="false"'),
+     "EXT-08/17: options.html localizes title/brand and adds reveal aria-pressed");
+  ok(ffManifest.options_ui && ffManifest.options_ui.open_in_tab === true,
+     "EXT-11: Firefox manifest opens options_ui in a tab");
+
+  // WCAG 2.1 contrast check for --text, --muted, --dim on --bg, .plate, .card:hover
+  const parseHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const blend = (bgRgb, fgRgb, a) => bgRgb.map((b, i) => Math.round(fgRgb[i] * a + b * (1 - a)));
+  const lum = (rgb) => {
+    const [r, g, b] = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const cr = (a, b) => {
+    const [lo, hi] = [lum(a), lum(b)].sort((x, y) => x - y);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const bgHex = (/--bg:\s*(#[0-9a-fA-F]{6})/.exec(popupCss) || [])[1];
+  const dimHex = (/--dim:\s*(#[0-9a-fA-F]{6})/.exec(popupCss) || [])[1];
+  const bgRgb = parseHex(bgHex);
+  const plateRgb = blend(bgRgb, [232, 236, 240], 0.05);
+  const hoverRgb = blend(plateRgb, [232, 236, 240], 0.09);
+  ok(cr(parseHex(dimHex), hoverRgb) >= 4.5,
+     "EXT-17: --dim clears 4.5:1 contrast even on .card:hover (" + cr(parseHex(dimHex), hoverRgb).toFixed(2) + ":1)");
+
+  // 3. Popup DOM contract tests (zero-checked, collapsed master, empty #onevideo,
+  //    card busy state, sendPageUrl ID errors + recent refresh + Download->Sent,
+  //    recentJobs error/interrupted, instant paint before slow shape, empty skip, rescan)
+  const makeEl = (tag = "div") => {
+    const obj = {
+      tagName: tag, hidden: false, className: "", value: "", src: "", style: {},
+      checked: false, disabled: false, name: "", type: "", title: "",
+      onclick: null, onchange: null, children: [],
+      _attrs: {}, _text: "",
+      classList: {
+        _s: new Set(),
+        add(...cs) { for (const c of cs) this._s.add(c); },
+        remove(...cs) { for (const c of cs) this._s.delete(c); },
+        contains(c) { return this._s.has(c); },
+        toggle(c, on) { on ? this._s.add(c) : this._s.delete(c); },
+      },
+      setAttribute(k, v) { this._attrs[k] = String(v); },
+      getAttribute(k) { return (k in this._attrs) ? this._attrs[k] : null; },
+      append(...kids) { this.children.push(...kids); },
+      appendChild(k) { this.children.push(k); },
+      scrollIntoView() { this._scrolled = true; },
+      querySelector(sel) {
+        const find = (node) => {
+          for (const c of node.children || []) {
+            if (c.tagName === "input") return c;
+            const d = find(c);
+            if (d) return d;
+          }
+          return null;
+        };
+        return sel.includes("input") ? find(this) : null;
+      },
+      set textContent(v) { this._text = v; if (v === "") this.children = []; },
+      get textContent() { return this._text; },
+    };
+    return obj;
+  };
+  const allPopupIds = [
+    "engine", "engineText", "found", "site", "favicon", "hostline",
+    "headline", "subline", "pickgroup", "streams", "foldline", "cards",
+    "cardhint", "onevideo", "onethumb", "onemeta", "send",
+    "empty", "down", "retry", "rescan", "quick", "status",
+    "optsLink", "ver", "allbtn", "recent", "recentList",
+    "pagedoor", "pagedl", "pagelinks", "pagelinksChecking", "pagelinksList",
+    "emptyHead", "emptySub", "token", "tokenOpts",
+    "oldext", "oldextHead", "oldextSay", "oldextHint",
+  ];
+  const mkPopupNodes = () => {
+    const n = {};
+    for (const id of allPopupIds) n[id] = makeEl(id === "engine" || id === "send" || id === "quick" || id === "pagedl" || id === "rescan" || id === "allbtn" ? "button" : "div");
+    for (const id of ["found", "empty", "down", "pickgroup", "site", "favicon", "recent",
+                      "cards", "cardhint", "onevideo", "pagedoor", "pagelinks",
+                      "pagelinksChecking", "token", "oldext"]) {
+      n[id].hidden = true;
+    }
+    return n;
+  };
+
+  const savedEnv = {
+    document: globalThis.document,
+    browser: globalThis.browser,
+    chrome: globalThis.chrome,
+    fetch: globalThis.fetch,
+    navigator: globalThis.navigator,
+  };
+  const installPopupEnv = ({ lang = "en-US", tabUrl = "https://example.com/watch",
+                             media = [], mse = false, shapeHook = null,
+                             sendErr = "", recent = [], pageLinks = [],
+                             matchMap = null, sentMsgs = [] } = {}) => {
+    const n = mkPopupNodes();
+    const tabMsgs = [];
+    let reloaded = false;
+    setNavigator({ language: lang });
+    globalThis.document = {
+      getElementById: (id) => n[id] || null,
+      createElement: (t) => makeEl(t),
+      querySelector: () => null,
+      documentElement: { lang: "" },
+    };
+    globalThis.fetch = async (url, opts = {}) => {
+      if (url.endsWith("/match")) {
+        const urls = (JSON.parse(opts.body || "{}").urls) || [];
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            matches: urls.map((u) => ({ url: u, extractor: matchMap && matchMap[u] ? matchMap[u] : null })),
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    globalThis.browser = undefined;
+    globalThis.chrome = {
+      storage: { local: { get: async () => ({ discoveredUrl: "", engineUrl: "http://127.0.0.1:8787" }) } },
+      runtime: {
+        getManifest: () => ({ version: "0.5.36" }),
+        openOptionsPage: () => {},
+        sendMessage: async (msg) => {
+          sentMsgs.push(msg);
+          if (msg.type === "engineState") {
+            return { ok: true, hasToken: true, api: 2, version: "0.51.0", url: "http://127.0.0.1:8787" };
+          }
+          if (msg.type === "getMedia") return { items: media, poster: "", mse };
+          if (msg.type === "rank") return { items: [], hidden: 0 };
+          if (msg.type === "shape") {
+            if (shapeHook) return shapeHook(msg);
+            return null;
+          }
+          if (msg.type === "recentJobs") return { ok: true, jobs: recent };
+          if (msg.type === "sendToEngine" || msg.type === "sendHandoff") {
+            if (typeof sendErr === "function") return sendErr(msg);
+            if (sendErr) return { ok: false, error: sendErr };
+            return { ok: true, mode: msg.type === "sendHandoff" ? "handoff" : "job" };
+          }
+          return {};
+        },
+      },
+      tabs: {
+        query: async () => [{ id: 1, url: tabUrl }],
+        create: () => {},
+        sendMessage: async (_id, msg) => {
+          tabMsgs.push(msg);
+          if (msg.type === "pageLinks") return { links: pageLinks };
+          if (msg.type === "rescan") return { ok: true };
+          return {};
+        },
+      },
+    };
+    const origLocation = globalThis.location;
+    globalThis.location = { reload: () => { reloaded = true; } };
+    const run = () => new Function(i18nSrc + "\n" + popupSrc)();
+    return {
+      nodes: n, tabMsgs, sentMsgs, run,
+      wasReloaded: () => reloaded,
+      restoreLocation: () => { globalThis.location = origLocation; },
+    };
+  };
+
+  try {
+    // 3a. Collapsed single master row: hides #allbtn, uses single-video headline,
+    //     puts quality summary on .sdetail line, keeps empty #onevideo hidden
+    const masterMedia = [
+      { url: "https://cdn/v/master.m3u8", foundAt: Date.now() - 100, mime: "application/vnd.apple.mpegurl", bytes: 0 },
+      { url: "https://cdn/v/720p.m3u8", foundAt: Date.now() - 80, mime: "application/vnd.apple.mpegurl", bytes: 0 },
+      { url: "https://cdn/v/480p.m3u8", foundAt: Date.now() - 90, mime: "application/vnd.apple.mpegurl", bytes: 0 },
+      { url: "https://cdn/v/audio/eng.m3u8", foundAt: Date.now() - 70, mime: "audio/mp4", bytes: 0 },
+    ];
+    let env = installPopupEnv({ media: masterMedia, lang: "id-ID" });
+    env.run();
+    await settle();
+    await settle();
+    ok(env.nodes.allbtn.hidden === true, "EXT-04: #allbtn hides when INPUTS.length <= 1");
+    ok(env.nodes.onevideo.hidden === true, "EXT-09: empty #onevideo stays hidden when size/frame/poster are absent");
+    ok(env.nodes.headline.textContent === "Video ditemukan di halaman ini",
+       "EXT-16: single collapsed master uses single-video headline");
+    const masterRow = env.nodes.streams.children[0];
+    ok(masterRow.children[0].children[1].textContent === "Semua kualitas",
+       "EXT-08/16: collapsed master row label is localized 'Semua kualitas'");
+    ok(masterRow.children[0].children[3] &&
+       masterRow.children[0].children[3].className === "sdetail" &&
+       /720p 480p/.test(masterRow.children[0].children[3].textContent) &&
+       /1 audio/.test(masterRow.children[0].children[3].textContent),
+       "EXT-16: collapsed master puts quality/audio summary on .sdetail without truncating");
+
+    // Zero-checked disables #send/#quick and blocks send()
+    const onlyCb = masterRow.children[0].children[0];
+    onlyCb.checked = false;
+    onlyCb.onchange();
+    ok(env.nodes.send.disabled === true && env.nodes.quick.disabled === true,
+       "EXT-04: zero checked disables both #send and #quick");
+    ok(env.nodes.quick.textContent === "Pilih minimal satu stream",
+       "EXT-04: #quick shows localized empty-selection hint");
+    const beforeZeroSend = env.sentMsgs.filter((m) => m.type === "sendHandoff" || m.type === "sendToEngine").length;
+    await env.nodes.send.onclick();
+    await env.nodes.quick.onclick();
+    const afterZeroSend = env.sentMsgs.filter((m) => m.type === "sendHandoff" || m.type === "sendToEngine").length;
+    ok(afterZeroSend === beforeZeroSend, "EXT-04: zero-checked blocks send() on both doors");
+    env.restoreLocation();
+
+    // 3b. Card busy state & per-card aria-labels
+    let releaseCard;
+    const cardMedia = [
+      { url: "https://cdn/a.mp4", foundAt: Date.now() - 60000, mime: "video/mp4", bytes: 4 * 1048576 },
+      { url: "https://cdn/b.mp4", foundAt: Date.now() - 1000, mime: "video/mp4", bytes: 9 * 1048576 },
+    ];
+    env = installPopupEnv({
+      media: cardMedia,
+      sendErr: () => new Promise((r) => { releaseCard = r; }),
+    });
+    env.run();
+    await settle();
+    await settle();
+    const c0dl = env.nodes.cards.children[0].children[1].children[1].children[0];
+    const c0q = env.nodes.cards.children[0].children[1].children[1].children[1];
+    const c1dl = env.nodes.cards.children[1].children[1].children[1].children[0];
+    ok(/Download — Newest/.test(c0dl.getAttribute("aria-label") || "") &&
+       /Quality — Newest/.test(c0q.getAttribute("aria-label") || ""),
+       "EXT-10: card buttons expose per-card aria-labels");
+    const pendingCard = c0dl.onclick();
+    await settle();
+    ok(c0dl.classList.contains("busy") && c0dl.disabled === true &&
+       c0dl.textContent === "Sending…" && c0q.disabled === true && c1dl.disabled === true,
+       "EXT-10/17: clicked card button shows busy/'Sending…' and disables sibling card buttons");
+    releaseCard({ ok: false, error: "engine 500: boom" });
+    await pendingCard;
+    ok(!c0dl.classList.contains("busy") && c0dl.disabled === false &&
+       c0dl.textContent === "Download" && c1dl.disabled === false,
+       "EXT-10: failed card send restores button text and re-enables cards");
+    env.restoreLocation();
+
+    // 3c. sendPageUrl: Indonesian 401/offline plainSendError, recent refresh,
+    //     page-link button Download -> Sent, and #pagedl disables #send/#quick
+    env = installPopupEnv({
+      lang: "id-ID",
+      tabUrl: "https://www.facebook.com/reel/999",
+      media: [{ url: "https://cdn/single.mp4", foundAt: Date.now(), mime: "video/mp4", bytes: 2048000 }],
+      pageLinks: [{ url: "https://vimeo.com/7654321", text: "Video Vimeo" }],
+      matchMap: { "https://vimeo.com/7654321": "vimeo", "https://www.facebook.com/reel/999": "facebook:reel" },
+      sendErr: "the engine refused the token (401) — copy it in suravidl",
+    });
+    env.run();
+    await settle();
+    await settle();
+    const plBtn = env.nodes.pagelinksList.children[0].children[1];
+    ok(plBtn.textContent === "Unduh" && plBtn.title === "Unduh kualitas terbaik",
+       "EXT-21/08: page-link button renamed to Download/Unduh with best-quality tooltip");
+    ok(/Unduh — Video Vimeo/.test(plBtn.getAttribute("aria-label") || ""),
+       "EXT-17: page-link button carries per-link aria-label");
+    await plBtn.onclick();
+    ok(/menolak token/.test(env.nodes.status.textContent) &&
+       !/the engine refused/.test(env.nodes.status.textContent),
+       "EXT-05: sendPageUrl 401 in ID uses localized plainSendError (no raw English)");
+    env.restoreLocation();
+
+    env = installPopupEnv({
+      lang: "id-ID",
+      tabUrl: "https://www.facebook.com/reel/999",
+      media: [{ url: "https://cdn/single.mp4", foundAt: Date.now(), mime: "video/mp4", bytes: 2048000 }],
+      sendErr: "cannot reach the engine at http://127.0.0.1:8787",
+    });
+    env.run();
+    await settle();
+    await settle();
+    await env.nodes.pagedl.onclick();
+    ok(env.nodes.engine.className.includes("down") &&
+       /Tidak bisa menjangkau suravidl/.test(env.nodes.status.textContent),
+       "EXT-05: sendPageUrl unreachable marks engine down and localizes error");
+    env.restoreLocation();
+
+    env = installPopupEnv({
+      lang: "id-ID",
+      tabUrl: "https://www.facebook.com/reel/999",
+      media: [{ url: "https://cdn/single.mp4", foundAt: Date.now(), mime: "video/mp4", bytes: 2048000 }],
+      pageLinks: [{ url: "https://vimeo.com/7654321", text: "Video Vimeo" }],
+      matchMap: { "https://vimeo.com/7654321": "vimeo", "https://www.facebook.com/reel/999": "facebook:reel" },
+    });
+    env.run();
+    await settle();
+    await settle();
+    const recBefore = env.sentMsgs.filter((m) => m.type === "recentJobs").length;
+    const plBtnOk = env.nodes.pagelinksList.children[0].children[1];
+    await plBtnOk.onclick();
+    await settle();
+    const recAfter = env.sentMsgs.filter((m) => m.type === "recentJobs").length;
+    ok(plBtnOk.textContent === "Terkirim" && plBtnOk.disabled === true,
+       "EXT-05: sent page-link button becomes disabled 'Terkirim'");
+    ok(/mengunduh tautan itu/.test(env.nodes.status.textContent),
+       "EXT-05: page-link status says it is downloading that link");
+    ok(recAfter > recBefore, "EXT-05: sendPageUrl success refreshes recentJobs");
+    await env.nodes.pagedl.onclick();
+    ok(env.nodes.send.disabled === true && env.nodes.quick.disabled === true &&
+       env.nodes.pagedl.disabled === true,
+       "EXT-05: #pagedl success disables #send, #quick, and #pagedl cleanly");
+    env.restoreLocation();
+
+    // 3d. recentJobs error & interrupted rendering (EN + ID)
+    env = installPopupEnv({
+      lang: "id-ID",
+      recent: [
+        { id: "r1", title: "Private clip", url: "https://x.com/1", status: "error", note: "", error: "login required" },
+        { id: "r2", title: "Dropped", url: "https://x.com/2", status: "interrupted", note: "", error: "network reset" },
+        { id: "r3", title: "Halted", url: "https://x.com/3", status: "stopped", note: "", error: "" },
+      ],
+    });
+    env.run();
+    await settle();
+    await settle();
+    const recKids = env.nodes.recentList.children;
+    ok(recKids.some((c) => c.className === "rnote" && /login required/.test(c.textContent)),
+       "EXT-06: failed recent job renders trimmed error reason when note is empty");
+    ok(recKids.some((c) => /st-interrupted/.test(c.className) && c.children[2].textContent === "Terputus"),
+       "EXT-06: interrupted job renders st-interrupted and 'Terputus' (not 'Dijeda')");
+    ok(recKids.some((c) => /st-stopped/.test(c.className) && c.children[2].textContent === "Berhenti"),
+       "EXT-06: ID stopped job renders 'Berhenti'");
+    ok(env.sentMsgs.filter((m) => m.type === "rank" || m.type === "shape").length === 0,
+       "EXT-07: empty tab skips rank and shape calls");
+    env.restoreLocation();
+
+    // 3e. Instant popup paint before slow shape resolves + preserves open raw link
+    let releaseShape;
+    const slowMedia = [
+      { url: "https://cdn/slow/master.m3u8", foundAt: Date.now() - 10, mime: "application/vnd.apple.mpegurl", bytes: 0 },
+      { url: "https://cdn/slow/v.m3u8", foundAt: Date.now() - 5, mime: "application/vnd.apple.mpegurl", bytes: 0 },
+    ];
+    env = installPopupEnv({
+      media: slowMedia,
+      shapeHook: () => new Promise((r) => { releaseShape = r; }),
+    });
+    env.run();
+    await settle();
+    ok(env.nodes.found.hidden === false && env.nodes.streams.children.length >= 1,
+       "EXT-07: popup paints #found before slow shape resolves");
+    env.nodes.streams.children[0].children[1].onclick(); // open raw link
+    ok(env.nodes.streams.children[0].children[2].hidden === false,
+       "EXT-07: raw link opens before shape returns");
+    releaseShape({
+      items: [{
+        url: "https://cdn/slow/master.m3u8",
+        master: true,
+        variants: [{ url: "https://cdn/slow/v.m3u8", res: "1920x1080" }],
+        audio: [],
+      }],
+    });
+    await settle();
+    ok(env.nodes.streams.children[0].children[2].hidden === false,
+       "EXT-07: shape re-render preserves open raw link state");
+    ok(/1080p/.test(env.nodes.streams.children[0].children[0].children[3].textContent),
+       "EXT-07/16: shape re-render fills in manifest resolution detail");
+    env.restoreLocation();
+
+    // 3f. #rescan sends {type:"rescan"} to the active tab before reloading
+    env = installPopupEnv({ media: [] });
+    env.run();
+    await settle();
+    await env.nodes.rescan.onclick();
+    ok(env.tabMsgs.some((m) => m.type === "rescan") && env.wasReloaded(),
+       "EXT-14: #rescan sends rescan message to tab then reloads");
+    env.restoreLocation();
+  } finally {
+    globalThis.document = savedEnv.document;
+    globalThis.browser = savedEnv.browser;
+    globalThis.chrome = savedEnv.chrome;
+    globalThis.fetch = savedEnv.fetch;
+    setNavigator(savedEnv.navigator);
+  }
+
+  // 4. Firefox options.js shim + blank URL default + invalid URL + discoveredUrl reset
+  //    + reveal aria-pressed/aria-label toggle + auto-check on load
+  {
+    const ffStore = { engineUrl: "", engineToken: "saved-tok", discoveredUrl: "http://127.0.0.1:8789" };
+    const saved = {
+      document: globalThis.document,
+      browser: globalThis.browser,
+      chrome: globalThis.chrome,
+      fetch: globalThis.fetch,
+      navigator: globalThis.navigator,
+    };
+    const mkOpt = (extra = {}) => ({
+      value: "", textContent: "", className: "", hidden: false, type: "password",
+      attrs: {}, onclick: null, onsubmit: null,
+      addEventListener() {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      ...extra,
+    });
+    const optNodes = {
+      ver: mkOpt(),
+      engineUrl: mkOpt({ type: "text" }),
+      engineToken: mkOpt({ type: "password" }),
+      tokenWarn: mkOpt({ hidden: true }),
+      reveal: mkOpt({ type: "button", textContent: "Show" }),
+      engineForm: mkOpt(),
+      save: mkOpt({ type: "button" }),
+      msg: mkOpt({ className: "msg" }),
+    };
+    setNavigator({ language: "en-US" });
+    globalThis.document = { getElementById: (id) => optNodes[id] || null };
+    globalThis.chrome = {
+      storage: { local: {
+        get() { return undefined; }, // Firefox callback-only trap
+        set() { return undefined; },
+      } },
+      runtime: { getManifest: () => ({ version: "0.5.36" }) },
+    };
+    globalThis.browser = {
+      storage: { local: {
+        get: async (d) => ({ ...d, ...ffStore }),
+        set: async (o) => { Object.assign(ffStore, o); },
+      } },
+      runtime: { getManifest: () => ({ version: "0.5.36" }) },
+    };
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/version")) {
+        return { ok: true, status: 200, json: async () => ({ engine: "0.51.0" }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    try {
+      new Function(i18nSrc + "\n" + optsJs)();
+      await settle();
+      await settle();
+      ok(optNodes.engineUrl.value === "http://127.0.0.1:8787",
+         "EXT-12: blank stored engineUrl defaults to http://127.0.0.1:8787");
+      ok(/Connected to suravidl v0\.51\.0/.test(optNodes.msg.textContent),
+         "EXT-12: options auto-checks connection on load when token exists");
+      ok(optNodes.reveal.getAttribute("aria-pressed") === "false" &&
+         optNodes.reveal.getAttribute("aria-label") === "Show the token",
+         "EXT-17: reveal starts with aria-pressed=false and localized aria-label");
+      optNodes.reveal.onclick();
+      ok(optNodes.reveal.getAttribute("aria-pressed") === "true" &&
+         optNodes.reveal.getAttribute("aria-label") === "Hide the token",
+         "EXT-17: reveal toggles aria-pressed=true and 'Hide the token'");
+      optNodes.engineUrl.value = "ftp://bad";
+      await optNodes.save.onclick();
+      ok(optNodes.msg.className.includes("bad") && /http:\/\//.test(optNodes.msg.textContent),
+         "EXT-12: invalid URL scheme is rejected without saving");
+      optNodes.engineUrl.value = "   ";
+      await optNodes.save.onclick();
+      ok(ffStore.engineUrl === "http://127.0.0.1:8787" && ffStore.discoveredUrl === "",
+         "EXT-11/12: Firefox browser.storage Save normalizes blank URL and clears discoveredUrl");
+    } finally {
+      globalThis.document = saved.document;
+      globalThis.browser = saved.browser;
+      globalThis.chrome = saved.chrome;
+      globalThis.fetch = saved.fetch;
+      setNavigator(saved.navigator);
+    }
+  }
+
+  // 5. background.js: Firefox browserAction menu error badge w/ tabId, MSE-only +
+  //    tabPk cleanup, storage.onChanged resets RESOLVED, recentJobs includes error,
+  //    and parallel port-ladder probes
+  {
+    const bStore = {
+      engineToken: "tok",
+      engineUrl: "http://127.0.0.1:8787",
+      tabMse: { 42: Date.now() },
+      tabPk: { 42: { pk: "k".repeat(20), at: Date.now() }, 43: { pk: "m".repeat(20), at: Date.now() } },
+    };
+    const bBadges = [];
+    const bOnUpdated = [];
+    const bOnRemoved = [];
+    const bMenuClicks = [];
+    const bStorageChanges = [];
+    let bHealthMode = "down";
+    let inFlightHealth = 0;
+    let maxInFlightHealth = 0;
+    const saved = {
+      chrome: globalThis.chrome,
+      browser: globalThis.browser,
+      fetch: globalThis.fetch,
+      navigator: globalThis.navigator,
+    };
+    setNavigator({ language: "id-ID" });
+    const bMenusMade = [];
+    globalThis.chrome = {
+      browserAction: { setBadgeText: (arg) => bBadges.push(arg) },
+      storage: {
+        local: {
+          get: (d, cb) => {
+            const out = { ...d };
+            for (const k of Object.keys(d)) if (k in bStore) out[k] = bStore[k];
+            if (cb) { Promise.resolve().then(() => cb(out)); return undefined; }
+            return Promise.resolve(out);
+          },
+          set: (o, cb) => {
+            Object.assign(bStore, JSON.parse(JSON.stringify(o)));
+            if (cb) Promise.resolve().then(cb);
+          },
+        },
+        onChanged: { addListener: (fn) => bStorageChanges.push(fn) },
+      },
+      webRequest: {
+        OnBeforeSendHeadersOptions: {},
+        onBeforeRequest: { addListener() {} },
+        onBeforeSendHeaders: { addListener() {} },
+        onHeadersReceived: { addListener() {} },
+        onBeforeRedirect: { addListener() {} },
+      },
+      tabs: {
+        onUpdated: { addListener: (fn) => bOnUpdated.push(fn) },
+        onRemoved: { addListener: (fn) => bOnRemoved.push(fn) },
+      },
+      runtime: {
+        onMessage: { addListener: (fn) => { bStore._onMsg = fn; } },
+        getManifest: () => ({ version: "0.5.36" }),
+      },
+    };
+    globalThis.browser = {
+      storage: {
+        local: {
+          get: async (d) => {
+            const out = { ...d };
+            for (const k of Object.keys(d)) if (k in bStore) out[k] = bStore[k];
+            return out;
+          },
+          set: async (o) => { Object.assign(bStore, JSON.parse(JSON.stringify(o))); },
+        },
+        onChanged: { addListener: (fn) => bStorageChanges.push(fn) },
+      },
+      runtime: { getManifest: () => ({ version: "0.5.36" }) },
+      menus: {
+        removeAll: (cb) => { if (cb) cb(); },
+        create: (p, cb) => { bMenusMade.push(p); if (cb) cb(); },
+        onClicked: { addListener: (fn) => bMenuClicks.push(fn) },
+      },
+    };
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/health")) {
+        inFlightHealth += 1;
+        maxInFlightHealth = Math.max(maxInFlightHealth, inFlightHealth);
+        await new Promise((r) => setTimeout(r, 15));
+        inFlightHealth -= 1;
+        if (bHealthMode === "down") throw new Error("ECONNREFUSED");
+        if (bHealthMode === "8790") {
+          if (url.includes(":8790")) {
+            return { ok: true, status: 200, json: async () => ({ ok: true, version: "0.51.0", api: 2 }) };
+          }
+          throw new Error("ECONNREFUSED");
+        }
+        if (bHealthMode === "custom") {
+          if (url.includes("http://127.0.0.1:9999")) {
+            return { ok: true, status: 200, json: async () => ({ ok: true, version: "0.51.0", api: 2 }) };
+          }
+          throw new Error("ECONNREFUSED");
+        }
+      }
+      if (url.endsWith("/jobs")) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({ jobs: [
+            { id: "e1", title: "Bad", url: "https://ex/1", status: "error",
+              created_at: "2026-10-10T01:00:00Z", note: "", error: "  HTTP  403\nforbidden  " },
+          ] }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    try {
+      new Function(src)();
+      await settle();
+      ok(bMenusMade.some((m) => m.title === "Unduh dengan suravidl"),
+         "EXT-08: context menu title is localized to Indonesian");
+      // MSE-only navigation cleanup clears tabMse and tabPk even when tabMedia is empty
+      bOnUpdated[0](42, { url: "https://en.wikipedia.org/wiki/Cat" });
+      await settle();
+      ok(!(42 in bStore.tabMse) && !(42 in bStore.tabPk),
+         "EXT-13: navigating MSE-only tab clears tabMse and tabPk");
+      // tabs.onRemoved clears tabPk
+      bOnRemoved[0](43);
+      await settle();
+      ok(!(43 in bStore.tabPk), "EXT-13: closing a tab clears tabPk");
+      // menus.onClicked error badge uses browserAction with tabId
+      bBadges.length = 0;
+      await bMenuClicks[0]({ srcUrl: "https://cdn/fail.mp4" }, { id: 55, url: "https://site/p" });
+      ok(bBadges.some((b) => b.tabId === 55 && b.text === "!"),
+         "EXT-11: Firefox menus.onClicked error badge uses browserAction with tabId");
+      // parallel port-ladder probe
+      maxInFlightHealth = 0;
+      bHealthMode = "down";
+      const downSt = await new Promise((r) => bStore._onMsg({ type: "engineState" }, {}, r));
+      ok(!downSt.ok && maxInFlightHealth >= 2,
+         "EXT-07: fallback port-ladder probes run in parallel");
+      // recentJobs trims and returns error field + storage.onChanged resets RESOLVED
+      bHealthMode = "8790";
+      const upSt = await new Promise((r) => bStore._onMsg({ type: "engineState" }, {}, r));
+      ok(upSt.ok && upSt.url === "http://127.0.0.1:8790", "EXT-07: found engine on 8790");
+      const rec = await new Promise((r) => bStore._onMsg({ type: "recentJobs" }, {}, r));
+      ok(rec.ok && rec.jobs[0].error === "HTTP 403 forbidden",
+         "EXT-06: recentJobs passes trimmed error field");
+      bStore.engineUrl = "http://127.0.0.1:9999";
+      bStore.discoveredUrl = "";
+      bStorageChanges[0]({ engineUrl: { newValue: "http://127.0.0.1:9999" } }, "local");
+      bHealthMode = "custom";
+      const customSt = await new Promise((r) => bStore._onMsg({ type: "engineState" }, {}, r));
+      ok(customSt.ok && customSt.url === "http://127.0.0.1:9999",
+         "EXT-12: storage.onChanged resets RESOLVED and prefers newly configured URL");
+    } finally {
+      globalThis.chrome = saved.chrome;
+      globalThis.browser = saved.browser;
+      globalThis.fetch = saved.fetch;
+      setNavigator(saved.navigator);
+    }
+  }
+
+  // 6. pagefind.js: rescan round-trip and SPA URL change resets mseSaid
+  {
+    let pfListener = null;
+    const pfSent = [];
+    const curLoc = { href: "https://spa.example/watch?v=1" };
+    const els = [{ tagName: "VIDEO", currentSrc: "blob:https://spa.example/1", src: "" }];
+    const pfDoc = {
+      querySelectorAll: (sel) => (sel.includes("video") ? els : []),
+      documentElement: { node: true },
+    };
+    const pfApi = {
+      runtime: {
+        sendMessage: (m) => pfSent.push(m),
+        onMessage: { addListener: (fn) => { pfListener = fn; } },
+      },
+      storage: { local: { get: () => Promise.resolve({ patterns: ["mp4"] }) } },
+    };
+    new Function("chrome", "browser", "document", "location", "performance",
+      "MutationObserver", "URL", "setTimeout", "addEventListener", pageSrc)(
+      pfApi, undefined, pfDoc, curLoc,
+      { getEntriesByType: () => [] }, class { observe() {} }, URL,
+      (fn) => setTimeout(fn, 0), () => {});
+    await settle();
+    ok(pfSent.filter((m) => m.type === "pageMse").length === 1,
+       "EXT-13: initial SPA video reports pageMse once");
+    curLoc.href = "https://spa.example/watch?v=2";
+    let rescanReply = null;
+    pfListener({ type: "rescan" }, {}, (r) => { rescanReply = r; });
+    await settle();
+    ok(rescanReply && rescanReply.ok === true, "EXT-14: pagefind answers {type:'rescan'}");
+    ok(pfSent.filter((m) => m.type === "pageMse").length === 2,
+       "EXT-13/14: rescan after SPA URL change resets mseSaid and re-reports MSE");
   }
 }
 

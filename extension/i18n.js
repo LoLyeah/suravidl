@@ -8,32 +8,41 @@
 // applyI18n() is what paints the static strings, and the Node test harness
 // (no querySelectorAll) walks past it.
 const I18N = {
+  "suravidl — engine": "suravidl — mesin",
+  "suravidl · engine": "suravidl · mesin",
   "Connect the extension to your engine": "Hubungkan ekstensi ke mesinmu",
   "The extension hands streams to the suravidl app running on this computer. Paste the address and the token the app shows — nothing leaves your machine.":
     "Ekstensi menyerahkan stream ke aplikasi suravidl yang berjalan di komputer ini. Tempel alamat dan token yang ditampilkan aplikasi — tidak ada yang keluar dari mesinmu.",
   "Usually http://127.0.0.1:8787 — leave it unless you changed the port.":
     "Biasanya http://127.0.0.1:8787 — biarkan kecuali kamu mengganti port.",
   "In the app: Settings → Authentication → API token → Copy.":
-    "Di aplikasi: Pengaturan → Autentikasi → API token → Salin.",
+    "Di aplikasi: Pengaturan → Autentikasi → Token API → Salin.",
   "Show": "Tampilkan",
   "Hide": "Sembunyikan",
+  "Show the token": "Tampilkan token",
+  "Hide the token": "Sembunyikan token",
   "checking…": "memeriksa…",
   "which ones": "yang mana saja",
   "Select all": "Pilih semua",
   "Select none": "Kosongkan",
+  "Select at least one stream": "Pilih minimal satu stream",
   "Choose quality in suravidl": "Pilih kualitas di suravidl",
   "Quick download — best quality": "Unduh cepat — kualitas terbaik",
   "Download this page with the app": "Unduh halaman ini dengan aplikasi",
   "Links on this page": "Tautan di halaman ini",
   "Checking links…": "Memeriksa tautan…",
-  "Send": "Kirim",
+  "Download at best quality": "Unduh kualitas terbaik",
+  "Download — {name}": "Unduh — {name}",
+  "Quality — {name}": "Kualitas — {name}",
+  "Sent": "Terkirim",
   "This player streams through JavaScript": "Pemutar ini menyiarkan lewat JavaScript",
   "{n} parts": "{n} bagian",
+  "All qualities": "Semua kualitas",
   "suravidl needs its API token": "suravidl membutuhkan token API",
   "The app refuses every download without it, so nothing on this page can be sent yet.":
     "Aplikasi menolak setiap unduhan tanpa token ini, jadi belum ada yang bisa dikirim dari halaman ini.",
   "In the app: Settings → Authentication → API token → Copy. Paste it into the extension's options.":
-    "Di aplikasi: Pengaturan → Autentikasi → API token → Salin. Tempel di opsi ekstensi.",
+    "Di aplikasi: Pengaturan → Autentikasi → Token API → Salin. Tempel di opsi ekstensi.",
   "Open the token settings": "Buka pengaturan token",
   "This extension is older than the app": "Ekstensi ini lebih lama dari aplikasinya",
   "This extension is newer than the app (v{v}). Update the app from its own window.":
@@ -48,19 +57,20 @@ const I18N = {
   "Testing connection…": "Menguji koneksi…",
   "Connected to suravidl v{v}": "Terhubung ke suravidl v{v}",
   "Connected to suravidl": "Terhubung ke suravidl",
-  "Token rejected (401)": "Token ditolak (401)",
+  "Token didn't match — copy it again from suravidl (401)": "Token tidak cocok — salin lagi dari suravidl (401)",
   "Saved — suravidl isn't running right now": "Tersimpan — suravidl sedang tidak berjalan",
   "Saved — unexpected response ({status})": "Tersimpan — respons tidak terduga ({status})",
+  "Enter a valid http:// or https:// URL": "Masukkan URL http:// atau https:// yang valid",
   "API token (required)": "Token API (wajib)",
-  "No token saved: every download will be refused with 401 until you paste one here.":
-    "Belum ada token: setiap unduhan akan ditolak dengan 401 sampai kamu menempelkannya di sini.",
+  "No token saved: every download will be refused until you paste one here.":
+    "Belum ada token: setiap unduhan akan ditolak sampai kamu menempelkannya di sini.",
   "saved — but no token: downloads will be refused": "tersimpan — tapi tanpa token: unduhan akan ditolak",
   "The extension can only offer files the page fetches as addresses. Let the app fetch the page itself — the button below does that.":
     "Ekstensi hanya bisa menawarkan berkas yang diambil halaman sebagai alamat. Biarkan aplikasi mengambil halamannya sendiri — tombol di bawah melakukannya.",
   "For friends-only or unlisted videos: the app fetches the page itself, with the cookies in its Settings → Authentication.":
     "Untuk video khusus teman atau tidak publik: aplikasi mengambil halamannya sendiri, memakai cookie di Pengaturan → Autentikasi.",
   "✓ Sent — suravidl is fetching the page itself.": "✓ Terkirim — suravidl mengambil halamannya sendiri.",
-  "suravidl did not take it: {why}": "suravidl tidak menerimanya: {why}",
+  "✓ Sent — suravidl is downloading that link.": "✓ Terkirim — suravidl sedang mengunduh tautan itu.",
   "Nothing playing yet": "Belum ada yang diputar",
   "If this page has a video, play it for a moment, then press Check again.":
     "Kalau halaman ini memutar video, putar sebentar lalu tekan Cek lagi.",
@@ -70,7 +80,7 @@ const I18N = {
   "Try again": "Coba lagi",
   "Engine settings…": "Pengaturan mesin…",
   "Not installed yet?": "Belum terpasang?",
-  "Get suravidl from GitHub ↗": "Dapatkan suravidl dari GitHub ↗",
+  "Get suravidl from GitHub ↗": "Dapatkan suravidl dari GitHub ↗",
   "Playlist": "Daftar putar",
   "Video": "Video",
   "Audio": "Audio",
@@ -91,6 +101,7 @@ const I18N = {
   "Show {n} earlier finds on this page": "Tampilkan {n} temuan sebelumnya di halaman ini",
   "Show 1 earlier find on this page": "Tampilkan 1 temuan sebelumnya di halaman ini",
   "Queue all {n} at best quality": "Antre {n} sekaligus — kualitas terbaik",
+  "Sending…": "Mengirim…",
   "Sending to suravidl…": "Mengirim ke suravidl…",
   "✓ Sent — suravidl is downloading it in best quality.":
     "✓ Terkirim — suravidl mengunduhnya dengan kualitas terbaik.",
@@ -115,12 +126,15 @@ const I18N = {
   "Finalizing": "Menyelesaikan",
   "Done": "Selesai",
   "Failed": "Gagal",
-  "Stopped": "Dihentikan",
+  "Stopped": "Berhenti",
   "Cancelled": "Dibatalkan",
   "Paused": "Dijeda",
+  "Interrupted": "Terputus",
   "engine ready": "mesin siap",
   "not running": "tidak berjalan",
   "Open suravidl": "Buka suravidl",
+  "Open suravidl — {name}": "Buka suravidl — {name}",
+  "suravidl engine ready — Open suravidl": "mesin suravidl siap — Buka suravidl",
   "{n} audio": "{n} audio",
   "Hide the separate streams": "Sembunyikan stream terpisah",
   "Show the {n} separate streams": "Tampilkan {n} stream terpisah",
@@ -132,9 +146,7 @@ const I18N = {
     "Pemilih kualitas ada di aplikasi — suravidl terbuka siap memilih.",
   "Show the raw link — {name}": "Tampilkan tautan mentah — {name}",
   "Engine URL": "URL mesin",
-  "API token": "API token",
   "Save": "Simpan",
-  "saved": "tersimpan",
   "from suravidl → Settings → Authentication": "dari suravidl → Pengaturan → Autentikasi",
 };
 

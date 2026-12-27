@@ -583,13 +583,14 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   // Through the same chain as every other write: a tab closing mid-stream is
   // exactly when an un-chained read-modify-write would resurrect its finds, or
   // drop another tab's.
-  update(({ tabMedia, tabPoster, tabMse, tabManifests }) => {
+  update(({ tabMedia, tabPoster, tabMse, tabManifests, tabPk }) => {
     delete tabMedia[tabId];
     delete tabPoster[tabId];
     delete tabMse[tabId];
     delete tabManifests[tabId];
-    return { tabMedia, tabPoster, tabMse, tabManifests };
-  }, { tabMedia: {}, tabPoster: {}, tabMse: {}, tabManifests: {} });
+    delete tabPk[tabId];
+    return { tabMedia, tabPoster, tabMse, tabManifests, tabPk };
+  }, { tabMedia: {}, tabPoster: {}, tabMse: {}, tabManifests: {}, tabPk: {} });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -601,16 +602,18 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   // so the URL is always there when it matters (no new permission: this needs
   // the one it already has).
   if (!changeInfo || !changeInfo.url) return;
-  update(({ tabMedia, tabPoster, tabMse, tabManifests }) => {
-    if (tabMedia[tabId]) {
+  update(({ tabMedia, tabPoster, tabMse, tabManifests, tabPk }) => {
+    if (tabMedia[tabId] || tabPoster[tabId] || tabMse[tabId] ||
+        tabManifests[tabId] || tabPk[tabId]) {
       delete tabMedia[tabId];
       delete tabPoster[tabId];
       delete tabMse[tabId];
       delete tabManifests[tabId];
+      delete tabPk[tabId];
       if (action && action.setBadgeText) action.setBadgeText({ tabId, text: "" });
     }
-    return { tabMedia, tabPoster, tabMse, tabManifests };
-    }, { tabMedia: {}, tabPoster: {}, tabMse: {}, tabManifests: {} });
+    return { tabMedia, tabPoster, tabMse, tabManifests, tabPk };
+  }, { tabMedia: {}, tabPoster: {}, tabMse: {}, tabManifests: {}, tabPk: {} });
 });
 
 // The only messages a CONTENT SCRIPT may send: sightings. Everything else
@@ -790,6 +793,8 @@ async function shapeWithEngine(items, tabId) {
     const hit = stored.reqHeaders[m.url];
     if (hit && hit.headers) { headers = hit.headers; break; }
   }
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : 0;
   try {
     const res = await fetch(eng.base + "/sniff/shape", {
       method: "POST",
@@ -802,10 +807,13 @@ async function shapeWithEngine(items, tabId) {
         headers,
         xor_key: (await pkFor(tabId)) || undefined,
       }),
+      signal: ctrl ? ctrl.signal : undefined,
     });
     if (res.ok) return await res.json();
   } catch (e) {
     /* fall through: labels fall back to the URL */
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   return null;
 }
@@ -1017,6 +1025,7 @@ async function recentJobs() {
         title: j.title || "",
         status: j.status || "",
         note: j.note || "",
+        error: String(j.error || "").replace(/\s+/g, " ").trim().slice(0, 180),
       }));
     return { ok: true, jobs };
   } catch (_) {
@@ -1030,16 +1039,26 @@ async function recentJobs() {
 // a random port, so the extension can always find it. This is the fix for
 // "suravidl isn't running" while the app visibly ran: its engine had moved
 // and the extension never looked.
+const DEFAULT_ENGINE_URL = "http://127.0.0.1:8787";
 const PORT_LADDER = [8787, 8788, 8789, 8790, 8791, 8792];
 let RESOLVED = "";   // where this session already found the engine
 
+if (api.storage && api.storage.onChanged &&
+    typeof api.storage.onChanged.addListener === "function") {
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes && (changes.engineUrl || changes.discoveredUrl)) {
+      RESOLVED = "";
+    }
+  });
+}
+
 async function probeBase(base, ms = 700) {
   // one quick /health — the only engine call that needs no token
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
     const res = await fetch(base + "/health", { cache: "no-store", signal: ctrl.signal });
-    clearTimeout(timer);
     if (!res.ok) return null;
     const body = await res.json();
     return body && body.ok
@@ -1048,32 +1067,62 @@ async function probeBase(base, ms = 700) {
       : null;
   } catch (_) {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-// Where is the engine? The configured address first; when that address is
-// this machine, walk the port ladder too. The answer is remembered for the
-// session and — when it is not the configured address — for the next one.
+function probeFirst(bases, ms = 700) {
+  if (!bases.length) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let remaining = bases.length;
+    let done = false;
+    for (const base of bases) {
+      probeBase(base, ms).then((hit) => {
+        if (done) return;
+        if (hit) { done = true; resolve(hit); return; }
+        remaining -= 1;
+        if (remaining === 0) resolve(null);
+      });
+    }
+  });
+}
+
+// Where is the engine? The configured/resolved address first; if offline on
+// loopback, probe the remaining port-ladder rungs in parallel so offline
+// detection takes one timeout window instead of six.
 async function resolveEngine() {
   const stored = await api.storage.local.get({
-    engineUrl: "http://127.0.0.1:8787",
+    engineUrl: DEFAULT_ENGINE_URL,
     discoveredUrl: "",
   });
-  const configured = String(stored.engineUrl || "").replace(/\/$/, "");
-  const candidates = [RESOLVED, stored.discoveredUrl, configured];
+  const configured = String(stored.engineUrl || "").trim().replace(/\/+$/, "") || DEFAULT_ENGINE_URL;
+  const discovered = String(stored.discoveredUrl || "").trim().replace(/\/+$/, "");
+  const primary = [];
+  for (const c of [RESOLVED, configured, discovered]) {
+    if (c && !primary.includes(c)) primary.push(c);
+  }
+  for (const c of primary) {
+    const hit = await probeBase(c);
+    if (hit) {
+      RESOLVED = hit.base;
+      if (hit.base !== configured && stored.discoveredUrl !== hit.base) {
+        api.storage.local.set({ discoveredUrl: hit.base });
+      }
+      return { ok: true, base: hit.base, version: hit.version,
+               minExtension: hit.minExtension || "", api: hit.api || 0 };
+    }
+  }
   let loopback = false;
   try {
     loopback = ["127.0.0.1", "localhost", "::1", "[::1]"]
       .includes(new URL(configured).hostname);
   } catch (_) { /* unparseable address: nothing local to scan */ }
   if (loopback) {
-    for (const p of PORT_LADDER) candidates.push("http://127.0.0.1:" + p);
-  }
-  const tried = [];
-  for (const c of candidates) {
-    if (!c || tried.includes(c)) continue;
-    tried.push(c);
-    const hit = await probeBase(c);
+    const fallback = PORT_LADDER
+      .map((p) => "http://127.0.0.1:" + p)
+      .filter((c) => !primary.includes(c));
+    const hit = await probeFirst(fallback);
     if (hit) {
       RESOLVED = hit.base;
       if (hit.base !== configured && stored.discoveredUrl !== hit.base) {
@@ -1179,12 +1228,22 @@ function installMenus() {
   const menus = (globalThis.browser && globalThis.browser.menus) ||
                 (typeof chrome !== "undefined" && chrome.contextMenus);
   if (!menus || !menus.create || !menus.onClicked) return;
+  const menuTitle = (() => {
+    try {
+      const lang = String(
+        (globalThis.navigator && globalThis.navigator.language) || ""
+      ).toLowerCase();
+      return lang.startsWith("id") ? "Unduh dengan suravidl" : "Download with suravidl";
+    } catch (_) {
+      return "Download with suravidl";
+    }
+  })();
   try {
     menus.removeAll(() => {
       try {
         menus.create({
           id: "suravidl-download",
-          title: "Download with suravidl",
+          title: menuTitle,
           contexts: ["link", "video", "audio", "page"],
         }, () => {
           try { void (chrome.runtime && chrome.runtime.lastError); } catch (_) { /* none */ }
@@ -1197,11 +1256,18 @@ function installMenus() {
     if (!url) return;
     const res = await sendHandoff(url, [], (tab && tab.url) || (info && info.pageUrl) || "",
                                   tab && tab.id);
-    // no popup to say it in: a quiet "!" on the toolbar until the next send
+    // no popup to say it in: a quiet "!" on this tab's toolbar badge, auto-cleared
+    const tabId = tab && typeof tab.id === "number" ? tab.id : undefined;
+    const badgeArg = (text) => (tabId !== undefined ? { tabId, text } : { text });
     try {
-      if (chrome.action && chrome.action.setBadgeText) {
-        chrome.action.setBadgeText(
-          res && res.ok ? { text: "" } : { text: "!" });
+      if (action && action.setBadgeText) {
+        action.setBadgeText(res && res.ok ? badgeArg("") : badgeArg("!"));
+        if (!(res && res.ok)) {
+          const clearT = setTimeout(() => {
+            try { action.setBadgeText(badgeArg("")); } catch (_) {}
+          }, 6000);
+          if (clearT && clearT.unref) clearT.unref();
+        }
       }
     } catch (_) { /* nothing to say it on */ }
   });

@@ -33,6 +33,8 @@ let SHOW_PARTS = false;  // a stream's variants/audio unfold on demand
 let SHOW_OLDER = false;  // the finds from before the newest video, on demand
 let POSTER = "";    // the player's own poster image for this page, when it has one
 let MSE = false;    // the player is fed by JavaScript: no file is on the wire
+let USER_TOUCHED_TICKS = false;
+const OPEN_RAW_URLS = new Set();
 
 const _urlCache = new Map();
 function parseUrl(url) {
@@ -253,8 +255,10 @@ async function togglePageDoor() {
 
 async function sendPageUrl(href, btn, { lockAll = true } = {}) {
   if ((lockAll && SENT) || !href || !btn || btn.disabled) return;
+  const origText = btn.textContent;
   btn.classList.add("busy");
   btn.disabled = true;
+  btn.textContent = t("Sending…");
   status(t("Sending to suravidl…"), "");
   let res = null;
   try {
@@ -265,16 +269,26 @@ async function sendPageUrl(href, btn, { lockAll = true } = {}) {
   } catch (e) {
     res = { ok: false, error: String(e) };
   }
+  btn.classList.remove("busy");
   if (res && res.ok) {
-    if (lockAll) SENT = true;
-    btn.classList.remove("busy");
-    status(t("✓ Sent — suravidl is fetching the page itself."), "ok");
+    if (lockAll) {
+      SENT = true;
+      setActionButtonsDisabled(true);
+      btn.textContent = origText;
+    } else {
+      btn.textContent = t("Sent");
+    }
+    status(lockAll
+      ? t("✓ Sent — suravidl is fetching the page itself.")
+      : t("✓ Sent — suravidl is downloading that link."), "ok");
+    api.runtime.sendMessage({ type: "recentJobs" }).then(renderRecent).catch(() => {});
     return;
   }
-  btn.classList.remove("busy");
   btn.disabled = false;
-  status(t("suravidl did not take it: {why}",
-           { why: (res && res.error) || "?" }), "bad");
+  btn.textContent = origText;
+  const why = (res && res.error) || "";
+  if (/cannot reach/i.test(why)) setEngine({ ok: false });
+  status("✗ " + plainSendError(why), "bad");
 }
 
 async function sendPage() {
@@ -357,15 +371,22 @@ async function loadPageLinks(tab) {
     const host = jobHost(item.url);
     const title = document.createElement("span");
     title.className = "linktitle";
-    title.textContent = item.text || host || item.url.slice(0, 80);
+    const linkLabel = item.text || host || item.url.slice(0, 80);
+    title.textContent = linkLabel;
+    title.title = item.text || host || item.url;
     const sub = document.createElement("span");
     sub.className = "linkhost";
     sub.textContent = host;
+    sub.title = host;
     meta.append(title, sub);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ghost linksend";
-    btn.textContent = t("Send");
+    btn.textContent = t("Download");
+    btn.title = t("Download at best quality");
+    if (btn.setAttribute) {
+      btn.setAttribute("aria-label", t("Download — {name}", { name: linkLabel }));
+    }
     btn.onclick = () => sendPageUrl(item.url, btn, { lockAll: false });
     row.append(meta, btn);
     list.append(row);
@@ -377,13 +398,14 @@ async function loadPageLinks(tab) {
 // never sit behind a frame that is about to be drawn — a poster behind a
 // canvas is exactly the mess reported as a bugged thumbnail (v0.5.29).
 // Players also use 1x1 spacer pixels as posters, so ask the image its size.
-function applyPoster(node) {
+function applyPoster(node, onLoaded) {
   if (!POSTER || !node || !node.style) return;
   try {
     const img = new Image();
     img.onload = () => {
       if (img.naturalWidth > 2 && img.naturalHeight > 2) {
         node.style.backgroundImage = "url(" + POSTER + ")";
+        if (typeof onLoaded === "function") onLoaded();
       }
     };
     img.src = POSTER;
@@ -581,6 +603,7 @@ function linkGlyph() {
     svg.setAttribute("stroke", "currentColor");
     svg.setAttribute("stroke-width", "2.2");
     svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("aria-hidden", "true");
     const a = document.createElementNS(ns, "path");
     a.setAttribute("d", "M10.5 13.5a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1");
     const b = document.createElementNS(ns, "path");
@@ -647,23 +670,54 @@ function checkedUrls() {
 }
 
 // The quality door's pick: the first ticked row — the app's chooser is for
-// ONE stream, and the list order is the reading order.
+// ONE stream, and the list order is the reading order. When no checkbox list
+// is shown (single video), fall back to that lone visible item.
 function primaryUrl() {
-  return checkedUrls()[0] || (visibleItems()[0] || {}).url || "";
+  if (!INPUTS.length) return (visibleItems()[0] || {}).url || "";
+  return checkedUrls()[0] || "";
+}
+
+function setActionButtonsDisabled(disabled) {
+  if ($("send")) $("send").disabled = disabled;
+  if ($("quick")) $("quick").disabled = disabled;
+  if ($("pagedl") && (disabled || !SENT)) $("pagedl").disabled = disabled;
+  const cardsBox = $("cards");
+  if (!cardsBox) return;
+  if (typeof cardsBox.querySelectorAll === "function") {
+    cardsBox.querySelectorAll("button").forEach((b) => { b.disabled = disabled; });
+    return;
+  }
+  for (const card of cardsBox.children || []) {
+    for (const meta of card.children || []) {
+      for (const acts of meta.children || []) {
+        for (const b of acts.children || []) {
+          if (b && b.tagName === "button" && "disabled" in b) b.disabled = disabled;
+        }
+      }
+    }
+  }
 }
 
 // The doors re-label themselves as the ticks change: one find is a download,
-// several are a batch.
+// several are a batch. When rows exist and zero are checked, both doors lock.
 function refreshDoors() {
   const n = checkedUrls().length;
+  const noneChecked = INPUTS.length > 0 && n === 0;
+  const locked = SENT || noneChecked;
+  const sendBtn = $("send");
+  if (sendBtn && !sendBtn.classList.contains("busy")) sendBtn.disabled = locked;
   const quick = $("quick");
   if (quick) {
-    quick.textContent = n > 1
-      ? t("Queue all {n} at best quality", { n: n })
-      : t("Quick download — best quality");
+    if (!quick.classList.contains("busy")) quick.disabled = locked;
+    quick.textContent = noneChecked
+      ? t("Select at least one stream")
+      : n > 1
+        ? t("Queue all {n} at best quality", { n: n })
+        : t("Quick download — best quality");
   }
   const all = $("allbtn");
   if (all) {
+    all.hidden = INPUTS.length <= 1;
     const every = INPUTS.length > 0 && INPUTS.every((i) => i.checked);
     all.textContent = every ? t("Select none") : t("Select all");
     all.setAttribute("aria-pressed", String(every));
@@ -672,19 +726,23 @@ function refreshDoors() {
 
 // The two doors: "quality" hands the find over (the app opens on the format
 // list); "quick" queues the best quality right now — no window, no choosing.
-async function send(url, mode, audio) {
+async function send(url, mode, audio, triggerBtn) {
   if (SENT || !url) return;
+  if (!triggerBtn && INPUTS.length > 0 && checkedUrls().length === 0) return;
   // The page URL only names THIS video when the page holds one: on a feed it
   // names the feed, and a retry through it would fetch a stranger. The engine
   // uses it only when the download lands silent.
   const pageUrl = clusters(visibleItems()).length === 1 ? (await pageDoor(TAB)) : "";
   const quick = mode === "quick";
-  const picks = quick ? checkedUrls() : [];
+  const picks = quick && !triggerBtn ? checkedUrls() : [];
   const single = !quick || picks.length <= 1;
-  const btn = quick ? $("quick") : $("send");
-  btn.classList.add("busy");
-  $("send").disabled = true;
-  $("quick").disabled = true;
+  const btn = triggerBtn || (quick ? $("quick") : $("send"));
+  const origText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.classList.add("busy");
+    btn.textContent = t("Sending…");
+  }
+  setActionButtonsDisabled(true);
   status(t("Sending to suravidl…"), "");
   let res = null;
   try {
@@ -711,7 +769,10 @@ async function send(url, mode, audio) {
   }
   if (res && res.ok) {
     SENT = true;
-    btn.classList.remove("busy");
+    if (btn) {
+      btn.classList.remove("busy");
+      btn.textContent = triggerBtn ? t("Sent") : origText;
+    }
     const sentLine = quick
       ? (single
           ? t("✓ Sent — suravidl is downloading it in best quality.")
@@ -726,9 +787,12 @@ async function send(url, mode, audio) {
     // long enough for the line to be read (and announced), then get out of the way
     setTimeout(() => { try { window.close(); } catch (_) { /* not a popup */ } }, 2400);
   } else {
-    btn.classList.remove("busy");
-    $("send").disabled = false;
-    $("quick").disabled = false;
+    if (btn) {
+      btn.classList.remove("busy");
+      btn.textContent = origText;
+    }
+    setActionButtonsDisabled(false);
+    refreshDoors();
     // the background's reasons are written for a console, not a person: say
     // the plain sentence, and only mark the engine unreachable when it is
     const why = (res && res.error) || "";
@@ -750,6 +814,9 @@ function status(text, kind) {
   const el = $("status");
   el.textContent = text;
   el.className = "status" + (kind ? " " + kind : "");
+  if (text && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ block: "nearest" });
+  }
   // the region is always present (screen readers announce display:none
   // unhides unreliably); the stylesheet hides it while it is empty
 }
@@ -830,16 +897,24 @@ function showOne(m) {
   const ov = $("onevideo");
   if (!ov || !m) return;
   const size = sizeText(m.bytes);
-  ov.hidden = false;
+  // Keep empty #onevideo collapsed when size, frame, and poster are all absent.
+  ov.hidden = !size;
   $("onemeta").textContent = size;
   cardFrame(m.url).then((got) => {
+    if ($("cards") && !$("cards").hidden) return;
     if (got && got.shot && $("onethumb").style) {
       $("onethumb").style.backgroundImage = "url(" + got.shot + ")";
+      ov.hidden = false;
     } else {
-      applyPoster($("onethumb"));   // nothing to draw: the page's own picture
+      applyPoster($("onethumb"), () => {
+        if (!($("cards") && !$("cards").hidden)) ov.hidden = false;
+      });
     }
     if (!got) return;
-    if (got.dur) $("onemeta").textContent = clockText(got.dur) + (size ? " · " + size : "");
+    if (got.dur) {
+      $("onemeta").textContent = clockText(got.dur) + (size ? " · " + size : "");
+      ov.hidden = false;
+    }
   }).catch(() => {});
 }
 
@@ -860,7 +935,9 @@ function renderCards(groups) {
     const line = document.createElement("span");
     line.className = "cline";
     const size = sizeText(best.bytes);
-    line.textContent = (i === 0 ? t("Newest") : t("Earlier")) + (size ? " · " + size : "");
+    const labelName = (i === 0 ? t("Newest") : t("Earlier")) + (size ? " · " + size : "");
+    line.textContent = labelName;
+    line.title = labelName;
     // both doors stay, on the video this card names: the quick one takes the
     // best quality straight away, the other opens the app's chooser. A feed
     // answers the first; a page with real formats needs the second (v0.5.25)
@@ -870,13 +947,19 @@ function renderCards(groups) {
     dl.type = "button";
     dl.className = "cdl";
     dl.textContent = t("Download");
+    if (dl.setAttribute) {
+      dl.setAttribute("aria-label", t("Download — {name}", { name: labelName }));
+    }
     const track = c.items.find((m) => /^audio\//.test(m.mime || ""));
-    dl.onclick = () => send(best.url, "quick", track && track.url);
+    dl.onclick = () => send(best.url, "quick", track && track.url, dl);
     const q = document.createElement("button");
     q.type = "button";
     q.className = "cqual";
     q.textContent = t("Quality");
-    q.onclick = () => send(best.url, "quality");
+    if (q.setAttribute) {
+      q.setAttribute("aria-label", t("Quality — {name}", { name: labelName }));
+    }
+    q.onclick = () => send(best.url, "quality", undefined, q);
     acts.append(dl, q);
     meta.append(line, acts);
     card.append(thumb, meta);
@@ -884,7 +967,13 @@ function renderCards(groups) {
     cardFrame(best.url).then((got) => {
       if (!got) return;
       if (got.shot && thumb.style) thumb.style.backgroundImage = "url(" + got.shot + ")";
-      if (got.dur) line.textContent = clockText(got.dur) + (size ? " · " + size : "");
+      if (got.dur) {
+        const nextName = clockText(got.dur) + (size ? " · " + size : "");
+        line.textContent = nextName;
+        line.title = nextName;
+        if (dl.setAttribute) dl.setAttribute("aria-label", t("Download — {name}", { name: nextName }));
+        if (q.setAttribute) q.setAttribute("aria-label", t("Quality — {name}", { name: nextName }));
+      }
     }).catch(() => {});
   });
 }
@@ -911,6 +1000,7 @@ function render() {
     if (host) {
       $("site").hidden = false;
       $("hostline").textContent = host;
+      $("hostline").title = host;
       if (TAB.favIconUrl) {
         $("favicon").onerror = () => { $("favicon").hidden = true; };
         $("favicon").src = TAB.favIconUrl;
@@ -967,6 +1057,7 @@ function render() {
   if ($("cardhint")) $("cardhint").hidden = true;
 
   const box = $("streams");
+  const prevChecked = USER_TOUCHED_TICKS ? new Set(checkedUrls()) : null;
   box.textContent = "";
   INPUTS = [];
   if (many) {
@@ -987,12 +1078,18 @@ function render() {
         : [...new Set(grouped.parts.filter((p) => p.role.res).map((p) => p.role.res))];
       const audio = (sm ? (sm.audio || []).length : 0) ||
         grouped.parts.filter((p) => p.role.role === "audio").length;
-      let label = streamLabel(grouped.master);
-      if (quals.length) label += " · " + quals.join(" ");
-      if (audio) label += " · " + t("{n} audio", { n: audio });
-      rows.push({ m: grouped.master, label, parts: grouped.parts.length });
+      const detailParts = [];
+      if (quals.length) detailParts.push(quals.join(" "));
+      if (audio) detailParts.push(t("{n} audio", { n: audio }));
+      rows.push({ m: grouped.master, label: streamLabel(grouped.master),
+                  detail: detailParts.join(" · "), parts: grouped.parts.length });
       for (const x of grouped.rest) rows.push({ m: x.m, label: streamLabel(x.m) });
       pickUrl = grouped.master.url;
+      if (grouped.rest.length === 0) {
+        $("headline").textContent = t("Video found on this page");
+        $("subline").textContent =
+          t("The quality picker is in the app — suravidl opens ready to choose.");
+      }
     } else if (grouped) {
       rows.push({ m: grouped.master, label: streamLabel(grouped.master) });
       for (const p of grouped.parts) {
@@ -1061,13 +1158,17 @@ function render() {
       input.type = "checkbox";
       input.name = "stream";
       input.value = m.url;
-      input.checked = m.url === pickUrl;
-      input.onchange = refreshDoors;
+      input.checked = prevChecked ? prevChecked.has(m.url) : (m.url === pickUrl);
+      input.onchange = () => {
+        USER_TOUCHED_TICKS = true;
+        refreshDoors();
+      };
       INPUTS.push(input);
       const say = document.createElement("span");
       say.className = "ssay";
       const size = sizeText(m.bytes);
       say.textContent = r.label + suffix + (size ? " · " + size : "");
+      say.title = r.detail ? say.textContent + " — " + r.detail : say.textContent;
       pick.append(input, say);
       if (m.url === pickUrl && !r.part) {
         const best = document.createElement("span");
@@ -1075,10 +1176,19 @@ function render() {
         best.textContent = t("best");
         pick.append(best);
       }
+      if (r.detail) {
+        const detail = document.createElement("span");
+        detail.className = "sdetail";
+        detail.textContent = r.detail;
+        detail.title = r.detail;
+        pick.append(detail);
+      }
       const raw = document.createElement("pre");
       raw.className = "raw";
-      raw.hidden = true;
+      const isOpen = OPEN_RAW_URLS.has(m.url);
+      raw.hidden = !isOpen;
       raw.textContent = m.url;
+      if (isOpen) row.classList.add("open");
       const more = document.createElement("button");
       more.type = "button";
       more.className = "more icon";
@@ -1086,13 +1196,15 @@ function render() {
       // read as another action next to Download (v0.5.26)
       const glyph = linkGlyph();
       if (glyph) more.append(glyph); else more.textContent = "URL";
-      more.setAttribute("aria-expanded", "false");
+      more.setAttribute("aria-expanded", String(isOpen));
       more.setAttribute("aria-label",
         t("Show the raw link — {name}", { name: say.textContent }));
       more.onclick = () => {
         const opening = raw.hidden;
         raw.hidden = !opening;
         row.classList.toggle("open", opening);
+        if (opening) OPEN_RAW_URLS.add(m.url);
+        else OPEN_RAW_URLS.delete(m.url);
         more.setAttribute("aria-expanded", String(opening));
         if (opening && raw.scrollIntoView) raw.scrollIntoView({ block: "nearest" });
       };
@@ -1139,10 +1251,11 @@ function render() {
     // recommendation now, not list position: the newest video's biggest file
     // (v0.5.20). Before this, a feed page pre-ticked the OLDEST find, which is
     // usually the video that already finished playing.
-    if (first && !INPUTS.some((i) => i.checked)) first.checked = true;
+    if (first && !prevChecked && !INPUTS.some((i) => i.checked)) first.checked = true;
     const all = $("allbtn");
     if (all) {
       all.onclick = () => {
+        USER_TOUCHED_TICKS = true;
         const every = INPUTS.length > 0 && INPUTS.every((i) => i.checked);
         for (const i of INPUTS) i.checked = !every;
         refreshDoors();
@@ -1171,8 +1284,12 @@ const STATE_WORD = {
   stopped: "Stopped",
   cancelled: "Cancelled",
   paused: "Paused",
-  interrupted: "Paused",
+  interrupted: "Interrupted",
 };
+
+const ACTIONABLE_STATES = new Set([
+  "failed", "error", "interrupted", "queued", "downloading", "merging",
+]);
 
 function jobHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch (_) { return ""; }
@@ -1187,22 +1304,39 @@ function renderRecent(rec) {
   plate.hidden = jobs.length === 0;
   if (!jobs.length) return;
   for (const j of jobs) {
-    const row = document.createElement("div");
-    row.className = "recent-row st-" + (j.status || "queued");
+    const label = j.title || jobHost(j.url) || t("Stream");
+    const statusKey = j.status || "queued";
+    const clickable = ACTIONABLE_STATES.has(statusKey);
+    const row = document.createElement(clickable ? "button" : "div");
+    if (clickable) {
+      row.type = "button";
+      row.className = "recent-row st-" + statusKey + " is-link";
+      row.title = t("Open suravidl");
+      if (row.setAttribute) {
+        row.setAttribute("aria-label", t("Open suravidl — {name}", { name: label }));
+      }
+      row.onclick = () => openSuravidl();
+    } else {
+      row.className = "recent-row st-" + statusKey;
+    }
     const dot = document.createElement("span");
     dot.className = "rdot";
     const name = document.createElement("span");
     name.className = "rname";
-    name.textContent = j.title || jobHost(j.url) || t("Stream");
+    name.textContent = label;
+    name.title = label;
     const state = document.createElement("span");
     state.className = "rstate";
     state.textContent = t(STATE_WORD[j.status] || "Queued");
     row.append(dot, name, state);
     list.append(row);
-    if (j.note) {
+    const isFailed = statusKey === "failed" || statusKey === "error" || statusKey === "interrupted";
+    const noteText = j.note || (isFailed && j.error) || "";
+    if (noteText) {
       const note = document.createElement("div");
       note.className = "rnote";
-      note.textContent = "\u24d8 " + j.note;
+      note.textContent = "\u24d8 " + noteText;
+      note.title = noteText;
       list.append(note);
     }
   }
@@ -1225,7 +1359,9 @@ function setEngine(state) {
     chip.className = "engine ok";
     chip.disabled = false;
     chip.title = t("Open suravidl");
-    if (chip.setAttribute) chip.setAttribute("aria-label", t("Open suravidl"));
+    if (chip.setAttribute) {
+      chip.setAttribute("aria-label", t("suravidl engine ready — Open suravidl"));
+    }
     $("engineText").textContent = t("engine ready");
   } else {
     chip.className = "engine down";
@@ -1251,7 +1387,20 @@ if (opts) {
   };
 }
 $("retry").onclick = () => location.reload();
-$("rescan").onclick = () => location.reload();
+$("rescan").onclick = async () => {
+  const btn = $("rescan");
+  if (btn) btn.disabled = true;
+  try {
+    if (TAB && TAB.id != null && api.tabs && typeof api.tabs.sendMessage === "function") {
+      await Promise.race([
+        Promise.resolve(api.tabs.sendMessage(TAB.id, { type: "rescan" })).catch(() => {}),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  } catch (_) { /* tab may block content scripts */ }
+  location.reload();
+};
 
 (async () => {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
@@ -1332,15 +1481,41 @@ $("rescan").onclick = () => location.reload();
   ITEMS = (res && res.items) || [];
   POSTER = (res && res.poster) || "";
   MSE = !!(res && res.mse);
-  try {
-    [RANK, SHAPE] = await Promise.all([
-      api.runtime.sendMessage({ type: "rank", items: ITEMS }),
-      api.runtime.sendMessage({ type: "shape", items: ITEMS, tabId: (TAB || {}).id }),
-    ]);
-  } catch (_) { /* engine not answering: show everything */ }
+  // Paint immediately from URL-derived labels; skip rank/shape on empty tabs.
   render();
-  await Promise.all([
-    togglePageDoor(),
-    loadPageLinks(tab),
-  ]);
+  if (ITEMS.length > 0) {
+    const rankP = Promise.resolve(api.runtime.sendMessage({ type: "rank", items: ITEMS }))
+      .then((nextRank) => {
+        if (!SENT && nextRank) {
+          RANK = nextRank;
+          render();
+        }
+      })
+      .catch(() => {});
+    const shapeP = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2500);
+      if (timer && timer.unref) timer.unref();
+      Promise.resolve(api.runtime.sendMessage({ type: "shape", items: ITEMS, tabId: (TAB || {}).id }))
+        .then((val) => { clearTimeout(timer); resolve(val); })
+        .catch(() => { clearTimeout(timer); resolve(null); });
+    })
+      .then((nextShape) => {
+        if (!SENT && nextShape) {
+          SHAPE = nextShape;
+          render();
+        }
+      })
+      .catch(() => {});
+    // Keep page-door and page-links moving without waiting on a slow CDN shape probe.
+    await Promise.all([
+      togglePageDoor(),
+      loadPageLinks(tab),
+    ]);
+    await Promise.all([rankP, shapeP]);
+  } else {
+    await Promise.all([
+      togglePageDoor(),
+      loadPageLinks(tab),
+    ]);
+  }
 })();
