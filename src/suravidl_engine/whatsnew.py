@@ -15,6 +15,16 @@ from . import __version__
 
 ENTRIES = [
     {
+        "version": "0.51.1",
+        "title": "The varnish",
+        "items": [
+            "The browser extension reaches 0.5.36: a calmer popup with visible status lines, honest stream selection, bigger card buttons, readable quality details and failure reasons on recent downloads.",
+            "Extension Options gain a Language choice: Follow the app, English or Bahasa Indonesia. Auto reads the app's own language, so both speak the same language without touching your browser locale.",
+            "Clicking the engine pill, a recent row or a quality handoff now raises the running desktop app window first, opening a browser tab only when the app is headless or not focused.",
+            "Also fixed: a neutral page-door hint, an amber primary button on JavaScript players, an honest deduplicated tab badge, calm copy on browser-internal pages, and Firefox options opening in their own tab.",
+        ],
+    },
+    {
         "version": "0.51.0",
         "title": "The sheen",
         "items": [
@@ -108,14 +118,6 @@ ENTRIES = [
         "items": [
             "The play card's header on a desktop stops shoving itself apart: a long title shrinks and clamps to two lines instead of running off the card's left edge.",
             "Mark in, Mark out, Cut this take and Close keep their words on one line, however narrow the row gets.",
-        ],
-    },
-    {
-        "version": "0.49.13",
-        "title": "The take",
-        "items": [
-            "On a phone the play sheet stops fighting itself: a long title clamps to two lines, and Mark in, Mark out, Cut this take and Close sit in a tidy two-by-two instead of one squeezed row.",
-            "The picture is capped a little shorter on a phone so the controls above it stay on screen with it.",
         ],
     },
 ]

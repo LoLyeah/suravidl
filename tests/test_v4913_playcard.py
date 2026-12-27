@@ -34,10 +34,11 @@ def phone_block() -> str:
     raise AssertionError("the phone block never closes")
 
 
-def test_the_notes_name_this_release():
-    # the entry survives in the card even after a newer release takes slot 0
-    assert any(e["version"] == "0.49.13" and e["title"].lower() == "the take"
-               for e in ENTRIES)
+def test_the_notes_have_moved_past_this_release():
+    # v0.51.1 retired the oldest entry; this one stays as history
+    assert len(ENTRIES) == 10
+    assert all(e["version"] != "0.49.13" for e in ENTRIES)
+    assert all(e["title"].lower() != "the take" for e in ENTRIES)
 
 
 def test_the_head_becomes_a_two_by_two():
