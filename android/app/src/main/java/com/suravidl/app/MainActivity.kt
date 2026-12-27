@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +21,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -44,6 +46,9 @@ class MainActivity : AppCompatActivity() {
     /** A link shared from another app, waiting for the UI to be ready. */
     private var pendingSharedUrl: String? = null
 
+    /** Guard so we only defer-prompt POST_NOTIFICATIONS once after the UI loads. */
+    private var notifPermissionAttempted = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Abandoned gallery imports (rows left IS_PENDING when Android killed
@@ -66,8 +71,12 @@ class MainActivity : AppCompatActivity() {
         webView.settings.domStorageEnabled = true
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                pageLoaded = true
-                deliverSharedUrl()      // a link shared while the UI was loading
+                val isEnginePage = url != null && url.startsWith(engineOrigin())
+                if (isEnginePage) {
+                    pageLoaded = true
+                    deliverSharedUrl()      // a link shared while the UI was loading
+                    maybeRequestNotificationPermission()
+                }
             }
 
             /** This WebView carries the JS bridge, so it must never leave the
@@ -88,7 +97,16 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
-        webView.setBackgroundColor(BG_DARK)
+        val savedTheme = getSharedPreferences("engine", MODE_PRIVATE)
+            .getString("theme", "dark") ?: "dark"
+        val savedLang = getSharedPreferences("engine", MODE_PRIVATE)
+            .getString("language", "en") ?: "en"
+        val initialBg = when (savedTheme) {
+            "light" -> BG_LIGHT
+            "amoled" -> BG_AMOLED
+            else -> BG_DARK
+        }
+        webView.setBackgroundColor(initialBg)
         webView.addJavascriptInterface(HostBridge(), "AndroidHost")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -119,7 +137,7 @@ class MainActivity : AppCompatActivity() {
             ?: savedInstanceState?.getString(STATE_SHARED_URL)
 
         val root = FrameLayout(this)
-        root.setBackgroundColor(BG_DARK)
+        root.setBackgroundColor(initialBg)
         root.addView(webView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
@@ -155,12 +173,99 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(root)
 
+        // Instant themed inline splash while Chaquopy unpacks and /health boots.
+        webView.loadDataWithBaseURL(
+            null, splashHtml(savedTheme, savedLang == "id"), "text/html", "utf-8", null)
+        EngineService.registerHostActivity(this)
         ContextCompat.startForegroundService(this, Intent(this, EngineService::class.java))
-        if (Build.VERSION.SDK_INT >= 33) {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         waitAndLoad(root)
+    }
+
+    /** Defer Android 13+ notification prompt until after the UI paints, with a
+     *  short rationale when context helps instead of prompting over a blank splash. */
+    private fun maybeRequestNotificationPermission() {
+        if (notifPermissionAttempted || Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            notifPermissionAttempted = true
+            return
+        }
+        val prefs = getSharedPreferences("engine", MODE_PRIVATE)
+        if (prefs.getBoolean(PREF_NOTIF_PROMPTED, false) &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(
+                this, Manifest.permission.POST_NOTIFICATIONS)) {
+            notifPermissionAttempted = true
+            return
+        }
+        notifPermissionAttempted = true
+        webView.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                return@postDelayed
+            }
+            val isId = prefs.getString("language", "en") == "id"
+            val ask = {
+                prefs.edit().putBoolean(PREF_NOTIF_PROMPTED, true).apply()
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+            if (ActivityCompat.shouldShowRequestPermissionRationale(
+                    this, Manifest.permission.POST_NOTIFICATIONS)) {
+                AlertDialog.Builder(this)
+                    .setTitle(if (isId) "Notifikasi unduhan" else "Download notifications")
+                    .setMessage(if (isId) {
+                        "Izinkan notifikasi untuk melihat progres dan tombol Jeda/Batal saat mengunduh."
+                    } else {
+                        "Allow notifications to show progress with Pause and Cancel controls while downloading."
+                    })
+                    .setPositiveButton(if (isId) "Izinkan" else "Allow") { _, _ -> ask() }
+                    .setNegativeButton(if (isId) "Nanti" else "Not now") { _, _ ->
+                        prefs.edit().putBoolean(PREF_NOTIF_PROMPTED, true).apply()
+                    }
+                    .show()
+            } else {
+                ask()
+            }
+        }, 600)
+    }
+
+    private fun splashHtml(theme: String, isId: Boolean): String {
+        val (bgHex, fgHex, mutedHex, tileHex, arrowHex) = when (theme) {
+            "light" -> arrayOf("#e7e4de", "#201d18", "#575248", "#14493C", "#F2E9D8")
+            "amoled" -> arrayOf("#000000", "#eef0f3", "#98a2b0", "#F2E9D8", "#14493C")
+            else -> arrayOf("#0f1216", "#e8eaed", "#a8b1bd", "#F2E9D8", "#14493C")
+        }
+        val starting = if (isId) "Menyiapkan suravidl…" else "Starting suravidl…"
+        val slowNote = if (isId) {
+            "Mulai pertama menyiapkan mesin — butuh beberapa detik"
+        } else {
+            "First start sets up the engine — takes a few seconds"
+        }
+        return "<!doctype html><html><head><meta charset='utf-8'>" +
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>" +
+            "html,body{margin:0;height:100%;background:$bgHex;color:$fgHex;" +
+            "font-family:sans-serif;display:flex;align-items:center;justify-content:center;}" +
+            ".box{text-align:center;padding:24px;}" +
+            ".mark{width:52px;height:52px;margin:0 auto 14px;display:block;" +
+            "animation:breathe 1.6s ease-in-out infinite;}" +
+            ".word{font-size:20px;font-weight:700;letter-spacing:.2px;}" +
+            ".sub{margin-top:8px;font-size:13px;color:$mutedHex;}" +
+            ".note{margin-top:12px;font-size:12px;color:$mutedHex;opacity:0;" +
+            "transition:opacity .35s ease;max-width:260px;line-height:1.45;}" +
+            ".note.show{opacity:.85;}" +
+            "@keyframes breathe{50%{opacity:.72;}}" +
+            "@media(prefers-reduced-motion:reduce){.mark{animation:none;}.note{transition:none;}}" +
+            "</style></head><body><div class='box'>" +
+            "<svg class='mark' viewBox='0 0 256 256' aria-hidden='true'>" +
+            "<path d='M 62 8 H 194 A 54 54 0 0 1 248 62 V 194 A 54 54 0 0 1 194 248 H 62 A 54 54 0 0 1 8 194 V 62 A 54 54 0 0 1 62 8 Z' fill='$tileHex'/>" +
+            "<path d='M 90 48 H 166 A 12 12 0 0 1 178 60 V 160 H 216 L 128 224 L 40 160 H 78 V 60 A 12 12 0 0 1 90 48 Z M 104 71 L 104 137 Q 104 148 113 141.6 L 157 110.4 Q 166 104 157 97.6 L 113 66.4 Q 104 60 104 71 Z' fill='$arrowHex' fill-rule='evenodd'/>" +
+            "</svg>" +
+            "<div class='word'>suravidl</div>" +
+            "<div class='sub'>$starting</div>" +
+            "<div class='note' id='n'>$slowNote</div>" +
+            "</div><script>setTimeout(function(){var n=document.getElementById('n');if(n)n.className='note show';},4000);</script></body></html>"
     }
 
     private fun engineOrigin(): String =
@@ -298,17 +403,24 @@ class MainActivity : AppCompatActivity() {
 
     /** Colour of the strip behind the system bars, matched to the saved theme. */
     private fun themeBackground(): Int = try {
-        val token = getSharedPreferences("engine", MODE_PRIVATE)
-            .getString("token", "") ?: ""
+        val prefs = getSharedPreferences("engine", MODE_PRIVATE)
+        val token = prefs.getString("token", "") ?: ""
         val c = URL("http://127.0.0.1:${EngineService.ENGINE_PORT}/settings")
             .openConnection() as HttpURLConnection
-        c.setRequestProperty("Authorization", "Bearer $token")
-        c.connectTimeout = 2000
-        when (JSONObject(c.inputStream.bufferedReader().readText())
-                .optString("theme", "dark")) {
-            "light" -> BG_LIGHT
-            "amoled" -> BG_AMOLED
-            else -> BG_DARK
+        try {
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.connectTimeout = 2000
+            val json = JSONObject(c.inputStream.bufferedReader().readText())
+            val theme = json.optString("theme", "dark")
+            val lang = if (json.optString("language", "en") == "id") "id" else "en"
+            prefs.edit().putString("theme", theme).putString("language", lang).apply()
+            when (theme) {
+                "light" -> BG_LIGHT
+                "amoled" -> BG_AMOLED
+                else -> BG_DARK
+            }
+        } finally {
+            c.disconnect()
         }
     } catch (_: Throwable) {
         BG_DARK
@@ -317,6 +429,11 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (::webView.isInitialized) webView.onPause()
+    }
+
+    override fun onDestroy() {
+        EngineService.unregisterHostActivity(this)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -805,10 +922,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val BG_DARK = 0xFF06080F.toInt()
-        const val BG_LIGHT = 0xFFEEF1F7.toInt()
+        const val BG_DARK = 0xFF0F1216.toInt()
+        const val BG_LIGHT = 0xFFE7E4DE.toInt()
         const val BG_AMOLED = 0xFF000000.toInt()
         private const val REQUEST_COOKIES = 4101
+        private const val PREF_NOTIF_PROMPTED = "notif_prompted"
 
         /** Where a not-yet-delivered shared link waits out a config change. */
         private const val STATE_SHARED_URL = "pending_shared_url"

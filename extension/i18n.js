@@ -120,6 +120,10 @@ const I18N = {
   "Paused": "Dijeda",
   "engine ready": "mesin siap",
   "not running": "tidak berjalan",
+  "Open suravidl": "Buka suravidl",
+  "{n} audio": "{n} audio",
+  "Hide the separate streams": "Sembunyikan stream terpisah",
+  "Show the {n} separate streams": "Tampilkan {n} stream terpisah",
   "Video found on this page": "Video ditemukan di halaman ini",
   "{n} streams found on this page": "{n} stream ditemukan di halaman ini",
   "Tick the ones you want — queue them all at best, or choose quality for the first in the app.":

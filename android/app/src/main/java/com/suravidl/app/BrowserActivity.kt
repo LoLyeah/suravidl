@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -75,6 +76,14 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var findingsScroll: ScrollView
     private lateinit var topBar: LinearLayout
     private lateinit var chipRow: LinearLayout
+    private lateinit var goChip: Button
+    private lateinit var backChip: Button
+    private lateinit var forwardChip: Button
+    private lateinit var reloadChip: Button
+    private lateinit var scanChip: Button
+    private lateinit var clearListChip: Button
+    private lateinit var clearDataChip: Button
+    private lateinit var closeChip: Button
     private var findingsExpanded = false
     private var hadFinds = false
     /** The truce switch's state, mirrored from prefs (v0.39.8). */
@@ -82,6 +91,9 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var adsChip: android.widget.Button
     private var desktopUA = false
     private lateinit var desktopChip: android.widget.Button
+    /** Mirrors the app's Settings → Language ("id" | "en"), never the device locale. */
+    @Volatile
+    private var isId = false
     private val ui = Handler(Looper.getMainLooper())
     private var lastVersion = -1
     /** v0.46.10 audit B/F6: the token the sniff bridge demands — generated
@@ -168,7 +180,19 @@ class BrowserActivity : AppCompatActivity() {
             .getBoolean("ads_blocked", true)
         desktopUA = getSharedPreferences("browser", MODE_PRIVATE)
             .getBoolean("desktop_ua", false)
+        isId = prefs().getString("language", "en") == "id"
         buildUi()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::webView.isInitialized && webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
         webView.addJavascriptInterface(SniffBridge(), "SuravidlSniff")
 
         // Cross-origin frames (v0.45.31): the script walk rides into same-origin
@@ -191,9 +215,11 @@ class BrowserActivity : AppCompatActivity() {
         thread {
             val token = prefs().getString("token", "") ?: ""
             if (token.isNotEmpty()) SniffPatterns.fetchFromEngine(engineOrigin(), token)
-            val color = themeColor(token)
+            val (color, lang) = fetchAppearance(token)
+            prefs().edit().putString("language", lang).apply()
             ui.post {
                 if (isFinishing || isDestroyed) return@post
+                isId = lang == "id"
                 applyTheme(color)
             }
         }
@@ -219,11 +245,6 @@ class BrowserActivity : AppCompatActivity() {
             tmp.destroy()
         } catch (_: Throwable) {
         }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     /**
@@ -264,15 +285,15 @@ class BrowserActivity : AppCompatActivity() {
             setPadding(dp(4), dp(8), dp(8), dp(2))
         }
         topBar = bar
-        bar.addView(chip("✕") { finish() }.apply { contentDescription = "Close" })
-        bar.addView(chip("‹") { if (webView.canGoBack()) webView.goBack() })
-        bar.addView(chip("›") { if (webView.canGoForward()) webView.goForward() })
-        bar.addView(chip("⟳") { webView.reload(); SniffLog.clear() })
+        closeChip = chip("✕") { finish() }.apply {
+            contentDescription = if (isId) "Tutup" else "Close"
+        }
+        bar.addView(closeChip)
         urlField = EditText(this).apply {
             setSingleLine(true)
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            hint = "paste a page's address"
+            hint = if (isId) "tempel alamat halaman" else "paste a page's address"
             setTextColor(fgColor)
             setHintTextColor(mutedColor)
             textSize = 14f
@@ -286,7 +307,8 @@ class BrowserActivity : AppCompatActivity() {
             }
         }
         bar.addView(urlField, LinearLayout.LayoutParams(0, WRAP, 1f))
-        bar.addView(chip("Go") { go() })
+        goChip = chip(if (isId) "Buka" else "Go") { go() }
+        bar.addView(goChip)
         root.addView(bar)
 
         // The status line reads on its own shelf (v0.40.11): sharing one row
@@ -312,16 +334,39 @@ class BrowserActivity : AppCompatActivity() {
             setPadding(dp(12), 0, dp(12), dp(4))
         }
         chipRow = row
-        adsChip = chip(if (adBlock) "ads blocked" else "ads allowed") { toggleAdBlock() }
+        backChip = chip("‹") { if (webView.canGoBack()) webView.goBack() }.apply {
+            contentDescription = if (isId) "Kembali" else "Back"
+        }
+        row.addView(backChip)
+        forwardChip = chip("›") { if (webView.canGoForward()) webView.goForward() }.apply {
+            contentDescription = if (isId) "Maju" else "Forward"
+        }
+        row.addView(forwardChip)
+        reloadChip = chip("⟳") { webView.reload(); SniffLog.clear() }.apply {
+            contentDescription = if (isId) "Muat ulang" else "Reload"
+        }
+        row.addView(reloadChip)
+        adsChip = chip(if (adBlock) {
+            if (isId) "iklan diblokir" else "ads blocked"
+        } else {
+            if (isId) "iklan diizinkan" else "ads allowed"
+        }) { toggleAdBlock() }
         row.addView(adsChip)
-        desktopChip = chip(if (desktopUA) "desktop site" else "mobile site") { toggleDesktopSite() }
+        desktopChip = chip(if (desktopUA) {
+            if (isId) "situs desktop" else "desktop site"
+        } else {
+            if (isId) "situs seluler" else "mobile site"
+        }) { toggleDesktopSite() }
         row.addView(desktopChip)
-        row.addView(chip("Scan") { scanAgain() })
-        row.addView(chip("Clear list") {
+        scanChip = chip(if (isId) "Pindai" else "Scan") { scanAgain() }
+        row.addView(scanChip)
+        clearListChip = chip(if (isId) "Hapus daftar" else "Clear list") {
             SniffLog.clear()
             render()
-        })
-        row.addView(chip("Clear data") { clearBrowsingData() })
+        }
+        row.addView(clearListChip)
+        clearDataChip = chip(if (isId) "Hapus data" else "Clear data") { clearBrowsingData() }
+        row.addView(clearDataChip)
         chipRoll.addView(row, ViewGroup.LayoutParams(WRAP, WRAP))
         root.addView(chipRoll, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -355,8 +400,7 @@ class BrowserActivity : AppCompatActivity() {
             .getBoolean(PREF_SIGNIN_HINT_DISMISSED, false)
         signinHint = TextView(this).apply {
             tag = "signin-hint"
-            text = "Need an account for the video? You can sign in here — " +
-                "this browser's session goes with the download.  (tap to hide)"
+            text = signinHintText()
             textSize = 12.5f
             setTextColor(mutedColor)
             setPadding(dp(12), 0, dp(12), dp(6))
@@ -484,13 +528,7 @@ class BrowserActivity : AppCompatActivity() {
             setPadding(dp(12), dp(4), dp(12), dp(12))
         }
         empty = TextView(this).apply {
-            text = "Nothing found yet.\n\nOpen the video's page and press play for a " +
-                "second — a JavaScript player only asks for its stream once it " +
-                "starts — then tap Scan. What shows up here is what the page " +
-                "asked for; the strongest signal (the stream you are actually " +
-                "watching) is marked as such.\n\nIf the video needs a login, " +
-                "sign in to the site in this browser first — then press play " +
-                "and Scan again."
+            text = emptyPaneText()
             setTextColor(mutedColor)
             textSize = 13f
             setLineSpacing(0f, 1.35f)
@@ -541,7 +579,57 @@ class BrowserActivity : AppCompatActivity() {
         styleChipsIn(topBar)
         styleChipsIn(chipRow)
         styleChip(findingsToggle)
+        applyLanguageChrome()
+        if (currentPage.isEmpty()) loadStartPage()
         render()
+    }
+
+    private fun signinHintText(): String = if (isId) {
+        "Perlu akun untuk video ini? Kamu bisa masuk di sini — " +
+            "sesi browser ini ikut dibawa saat mengunduh.  (ketuk untuk sembunyikan)"
+    } else {
+        "Need an account for the video? You can sign in here — " +
+            "this browser's session goes with the download.  (tap to hide)"
+    }
+
+    private fun emptyPaneText(): String = if (isId) {
+        "Belum ada yang ditemukan.\n\nBuka halaman video lalu putar sebentar — " +
+            "pemutar JavaScript baru meminta stream saat mulai diputar — lalu ketuk " +
+            "Pindai. Daftar ini menampilkan permintaan halaman; sinyal terkuat " +
+            "(stream yang sedang diputar) ditandai.\n\nJika video perlu masuk akun, " +
+            "masuk dulu di browser ini — lalu putar dan Pindai lagi."
+    } else {
+        "Nothing found yet.\n\nOpen the video's page and press play for a " +
+            "second — a JavaScript player only asks for its stream once it " +
+            "starts — then tap Scan. What shows up here is what the page " +
+            "asked for; the strongest signal (the stream you are actually " +
+            "watching) is marked as such.\n\nIf the video needs a login, " +
+            "sign in to the site in this browser first — then press play " +
+            "and Scan again."
+    }
+
+    private fun applyLanguageChrome() {
+        closeChip.contentDescription = if (isId) "Tutup" else "Close"
+        backChip.contentDescription = if (isId) "Kembali" else "Back"
+        forwardChip.contentDescription = if (isId) "Maju" else "Forward"
+        reloadChip.contentDescription = if (isId) "Muat ulang" else "Reload"
+        urlField.hint = if (isId) "tempel alamat halaman" else "paste a page's address"
+        goChip.text = if (isId) "Buka" else "Go"
+        adsChip.text = if (adBlock) {
+            if (isId) "iklan diblokir" else "ads blocked"
+        } else {
+            if (isId) "iklan diizinkan" else "ads allowed"
+        }
+        desktopChip.text = if (desktopUA) {
+            if (isId) "situs desktop" else "desktop site"
+        } else {
+            if (isId) "situs seluler" else "mobile site"
+        }
+        scanChip.text = if (isId) "Pindai" else "Scan"
+        clearListChip.text = if (isId) "Hapus daftar" else "Clear list"
+        clearDataChip.text = if (isId) "Hapus data" else "Clear data"
+        signinHint.text = signinHintText()
+        empty.text = emptyPaneText()
     }
 
     private fun styleChipsIn(group: ViewGroup) {
@@ -557,7 +645,6 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun syncFindingsPane(count: Int) {
-        val isId = Locale.getDefault().language == "id"
         if (count > 0 && !hadFinds) {
             hadFinds = true
             findingsExpanded = true
@@ -587,19 +674,29 @@ class BrowserActivity : AppCompatActivity() {
         }
         val fgHex = if (isLightTheme) "#181a1f" else "#e8eaed"
         val mutedHex = if (isLightTheme) "#4b515c" else "#a8b1bd"
+        val title = if (isId) "Temukan video di halaman" else "Find a video on a page"
+        val p1 = if (isId) {
+            "Ketik alamat halaman yang memutar video di atas lalu tekan Buka. Saat video diputar, ketuk Pindai."
+        } else {
+            "Type the address of the page that plays the video above and press Go. When the video is playing, tap Scan."
+        }
+        val p2 = if (isId) {
+            "Perlu masuk akun? Lakukan di halaman ini — sesi browser ini yang akan dipakai saat mengunduh."
+        } else {
+            "Need to sign in? Do it on this page — the browser's session is what a download will use."
+        }
+        val p3 = if (isId) {
+            "Ini adalah browser sederhana dengan pelacak stream. Cookie tetap berada di dalam WebView ini dan tidak dikirim ke mana pun."
+        } else {
+            "This is a plain browser with a sniffer attached. Its cookies stay inside this WebView and nothing is sent anywhere."
+        }
         val html = "<!doctype html><meta name=viewport content='width=device-width," +
             "initial-scale=1'><body style='margin:0;background:$bgHex;color:$fgHex;" +
             "font-family:sans-serif;padding:22px'>" +
-            "<h3 style='margin:0 0 10px'>Find a video on a page</h3>" +
-            "<p style='color:$mutedHex;font-size:14px;line-height:1.5'>Type the address of " +
-            "the page that plays the video above and press Go. When the video is " +
-            "playing, tap Scan.</p>" +
-            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>Need to sign in? " +
-            "Do it on this page — the browser's session is what a download will " +
-            "use.</p>" +
-            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>This is a plain " +
-            "browser with a sniffer attached. Its cookies stay inside this WebView " +
-            "and nothing is sent anywhere.</p></body>"
+            "<h3 style='margin:0 0 10px'>$title</h3>" +
+            "<p style='color:$mutedHex;font-size:14px;line-height:1.5'>$p1</p>" +
+            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>$p2</p>" +
+            "<p style='color:$mutedHex;font-size:13px;line-height:1.5'>$p3</p></body>"
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
@@ -675,12 +772,19 @@ class BrowserActivity : AppCompatActivity() {
         adBlock = !adBlock
         getSharedPreferences("browser", MODE_PRIVATE).edit()
             .putBoolean("ads_blocked", adBlock).apply()
-        adsChip.text = if (adBlock) "ads blocked" else "ads allowed"
+        adsChip.text = if (adBlock) {
+            if (isId) "iklan diblokir" else "ads blocked"
+        } else {
+            if (isId) "iklan diizinkan" else "ads allowed"
+        }
         pendingHop = null
-        handoffNote.text = if (adBlock)
-            "ads blocked again — reload (⟳) to re-block"
-        else
-            "ads allowed — reload (⟳) to let the page load fully"
+        handoffNote.text = if (adBlock) {
+            if (isId) "iklan diblokir lagi — muat ulang (⟳) untuk memblokir"
+            else "ads blocked again — reload (⟳) to re-block"
+        } else {
+            if (isId) "iklan diizinkan — muat ulang (⟳) agar halaman tampil penuh"
+            else "ads allowed — reload (⟳) to let the page load fully"
+        }
         handoffNote.visibility = View.VISIBLE
     }
 
@@ -693,15 +797,22 @@ class BrowserActivity : AppCompatActivity() {
         desktopUA = !desktopUA
         getSharedPreferences("browser", MODE_PRIVATE).edit()
             .putBoolean("desktop_ua", desktopUA).apply()
-        desktopChip.text = if (desktopUA) "desktop site" else "mobile site"
+        desktopChip.text = if (desktopUA) {
+            if (isId) "situs desktop" else "desktop site"
+        } else {
+            if (isId) "situs seluler" else "mobile site"
+        }
         val s = webView.settings
         s.userAgentString = if (desktopUA) DesktopUa.of(s.userAgentString.orEmpty()) else null
         ua = try { s.userAgentString.orEmpty() } catch (_: Throwable) { ua }
         pendingHop = null
-        handoffNote.text = if (desktopUA)
-            "desktop site — reload (⟳) to see the full page"
-        else
-            "mobile site — reload (⟳) to go back"
+        handoffNote.text = if (desktopUA) {
+            if (isId) "situs desktop — muat ulang (⟳) untuk melihat halaman penuh"
+            else "desktop site — reload (⟳) to see the full page"
+        } else {
+            if (isId) "situs seluler — muat ulang (⟳) untuk kembali"
+            else "mobile site — reload (⟳) to go back"
+        }
         handoffNote.visibility = View.VISIBLE
     }
 
@@ -724,7 +835,7 @@ class BrowserActivity : AppCompatActivity() {
 
     /** Ask again: re-install the hooks, then sweep the resource timeline. */
     private fun scanAgain() {
-        status.text = "scanning…"
+        status.text = if (isId) "memindai…" else "scanning…"
         webView.evaluateJavascript(SniffScript.js(sniffToken), null)
         webView.evaluateJavascript(SniffScript.scan(sniffToken), null)
     }
@@ -763,9 +874,12 @@ class BrowserActivity : AppCompatActivity() {
             classifyOne(c)
         }
         status.text = when {
-            all.isEmpty() -> "nothing found — press play, then Scan"
-            queued.isNotEmpty() -> "${all.size} found · ${queued.size} queued"
-            else -> "${all.size} found · press play, then Scan"
+            all.isEmpty() -> if (isId) "belum ada temuan — putar video, lalu Pindai"
+                else "nothing found — press play, then Scan"
+            queued.isNotEmpty() -> if (isId) "${all.size} ditemukan · ${queued.size} diantre"
+                else "${all.size} found · ${queued.size} queued"
+            else -> if (isId) "${all.size} ditemukan · putar video, lalu Pindai"
+                else "${all.size} found · press play, then Scan"
         }
         syncFindingsPane(all.size)
     }
@@ -857,15 +971,21 @@ class BrowserActivity : AppCompatActivity() {
         })
         val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         if (c.via == "mse") {
-            acts.addView(note("a blob: stream — look for the manifest above"))
+            acts.addView(note(if (isId) "stream blob: — cari manifest di atas"
+                else "a blob: stream — look for the manifest above"))
         } else {
             if (queued.contains(c.url)) {
-                acts.addView(chip("queued ✓") { toast("it downloads in the app's Queue tab") })
+                acts.addView(chip(if (isId) "diantre ✓" else "queued ✓") {
+                    toast(if (isId) "diunduh di tab Antrean aplikasi"
+                        else "it downloads in the app's Queue tab")
+                })
             } else if (Handoff.isHandoffable(c.url) && !isDrm(c.url)) {
-                acts.addView(chip("Download", "download:" + c.url) { queue(c) })
+                val dlChip = chip("Download", "download:" + c.url) { queue(c) }
+                if (isId) dlChip.text = "Unduh"
+                acts.addView(dlChip)
             }
-            acts.addView(chip("Copy") { copy(c.url) })
-            if (c.url.startsWith("http")) acts.addView(chip("Open") { openOutside(c.url) })
+            acts.addView(chip(if (isId) "Salin" else "Copy") { copy(c.url) })
+            if (c.url.startsWith("http")) acts.addView(chip(if (isId) "Buka" else "Open") { openOutside(c.url) })
         }
         box.addView(acts)
         return box
@@ -984,12 +1104,18 @@ class BrowserActivity : AppCompatActivity() {
      * something much worse.
      */
     private fun clearBrowsingData() {
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Clear browsing data?")
-            .setMessage("Cookies, site storage and the cache collected by this " +
-                "browser, plus the list of finds above. Your downloads and your " +
-                "imported cookie file are not touched.")
-            .setPositiveButton("Clear") { _, _ ->
+            .setMessage(if (isId) {
+                "Cookie, penyimpanan situs, dan cache yang dikumpulkan browser ini, " +
+                    "serta daftar temuan di atas. Unduhan dan berkas cookie yang diimpor " +
+                    "tidak tersentuh."
+            } else {
+                "Cookies, site storage and the cache collected by this " +
+                    "browser, plus the list of finds above. Your downloads and your " +
+                    "imported cookie file are not touched."
+            })
+            .setPositiveButton(if (isId) "Hapus" else "Clear") { _, _ ->
                 try {
                     CookieManager.getInstance().removeAllCookies(null)
                     CookieManager.getInstance().flush()
@@ -1013,10 +1139,12 @@ class BrowserActivity : AppCompatActivity() {
                 hidden = emptyMap()
                 rankedFor = -1
                 render()
-                toast("browser data cleared")
+                toast(if (isId) "data browser dihapus" else "browser data cleared")
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            .setNegativeButton(if (isId) "Batal" else "Cancel", null)
+            .create()
+        if (isId) dialog.setTitle("Hapus data browser?")
+        dialog.show()
     }
 
     private fun toast(msg: String) {
@@ -1029,25 +1157,26 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun engineOrigin(): String = "http://127.0.0.1:${EngineService.ENGINE_PORT}"
 
-    /** Strip behind the system bars, matched to the saved theme (same rule as
-     *  MainActivity: the host re-expresses the theme in its own terms). */
-    private fun themeColor(token: String): Int = try {
+    /** Theme and saved UI language from /settings (same rule as MainActivity). */
+    private fun fetchAppearance(token: String): Pair<Int, String> = try {
         val c = URL("${engineOrigin()}/settings").openConnection() as HttpURLConnection
         try {
             c.setRequestProperty("Authorization", "Bearer $token")
             c.connectTimeout = 2000
             c.readTimeout = 2500
-            when (JSONObject(c.inputStream.bufferedReader().readText())
-                .optString("theme", "dark")) {
+            val json = JSONObject(c.inputStream.bufferedReader().readText())
+            val color = when (json.optString("theme", "dark")) {
                 "light" -> MainActivity.BG_LIGHT
                 "amoled" -> MainActivity.BG_AMOLED
                 else -> MainActivity.BG_DARK
             }
+            val lang = if (json.optString("language", "en") == "id") "id" else "en"
+            color to lang
         } finally {
             c.disconnect()
         }
     } catch (_: Throwable) {
-        MainActivity.BG_DARK
+        MainActivity.BG_DARK to (prefs().getString("language", "en") ?: "en")
     }
 
     private fun frameLabel(frame: String): String = try {

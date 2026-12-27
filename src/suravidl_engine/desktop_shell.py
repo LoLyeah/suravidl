@@ -79,20 +79,38 @@ def _read_boot_theme(db_path) -> str:
 def _splash_html(theme: str, note: str | None = None) -> str:
     """Minimal themed shell shown immediately while the local server boots."""
     bg, fg = _THEME_BG.get(theme, _THEME_BG["dark"])
+    if theme == "light":
+        tile, arrow, muted = "#14493C", "#F2E9D8", "#575248"
+    else:
+        tile, arrow, muted = "#F2E9D8", "#14493C", "#a8b1bd"
+    mark = (
+        "<svg viewBox='0 0 256 256' width='48' height='48' aria-hidden='true' "
+        "style='display:block;margin:0 auto 14px;animation:breathe 1.6s ease-in-out infinite'>"
+        f"<path d='M 62 8 H 194 A 54 54 0 0 1 248 62 V 194 A 54 54 0 0 1 194 248 H 62 A 54 54 0 0 1 8 194 V 62 A 54 54 0 0 1 62 8 Z' fill='{tile}'/>"
+        f"<path d='M 90 48 H 166 A 12 12 0 0 1 178 60 V 160 H 216 L 128 224 L 40 160 H 78 V 60 A 12 12 0 0 1 90 48 Z M 104 71 L 104 137 Q 104 148 113 141.6 L 157 110.4 Q 166 104 157 97.6 L 113 66.4 Q 104 60 104 71 Z' fill='{arrow}' fill-rule='evenodd'/>"
+        "</svg>"
+    )
     if note:
         import html as _html
 
-        body = ("<div style='max-width:560px;text-align:center'>"
-                "<div>suravidl</div>"
-                "<div style='margin-top:10px;opacity:.75;font-size:12px;"
-                f"line-height:1.5'>{_html.escape(note)}</div></div>")
+        sub = (f"<div style='margin-top:8px;opacity:.78;font-size:12px;"
+               f"line-height:1.5;max-width:560px'>{_html.escape(note)}</div>")
     else:
-        body = "suravidl"
+        sub = (f"<div style='margin-top:6px;color:{muted};opacity:.65;"
+               "font-size:12.5px'>Starting engine…</div>")
+    body = (
+        "<div style='text-align:center;padding:24px'>"
+        f"{mark}"
+        "<div style='font-size:18px;font-weight:700;letter-spacing:.2px'>suravidl</div>"
+        f"{sub}</div>"
+    )
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<style>html,body{{margin:0;height:100%;background:{bg};color:{fg};"
         "font:500 13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
-        "display:flex;align-items:center;justify-content:center;}}</style>"
+        "display:flex;align-items:center;justify-content:center;}}"
+        "@keyframes breathe{50%{opacity:.72;}}"
+        "@media(prefers-reduced-motion:reduce){svg{animation:none!important;}}</style>"
         f"</head><body>{body}</body></html>"
     )
 
@@ -540,6 +558,120 @@ def _native_glass_ready(window, theme: str | None = None,
 # pystray, no icon file — degrades to the previous plain minimize.
 
 _TRAY: dict = {}          # the live status item / tray icon + its window
+_QUIT_CONFIRMED = False    # set once the user confirmed quitting (bypasses close guard)
+_QUIT_PROMPT_TEXT = "Quit suravidl? Active downloads will be interrupted."
+
+
+def _restore_window(window) -> None:
+    """Bring the window back to the front (macOS app-hide or pystray hide)."""
+    item = _TRAY.get("item")
+    if item is not None:
+        try:
+            item.setVisible_(False)
+        except Exception:  # noqa: BLE001
+            pass
+    appkit = _TRAY.get("AppKit")
+    if appkit is not None:
+        try:
+            app = appkit.NSApplication.sharedApplication()
+            app.unhide_(None)
+            app.activateIgnoringOtherApps_(True)
+        except Exception:  # noqa: BLE001
+            pass
+    if window is None:
+        return
+    try:
+        window.restore()
+    except Exception:  # noqa: BLE001 - window may not be minimized
+        pass
+    try:
+        window.show()
+    except Exception:  # noqa: BLE001 - window may be gone
+        pass
+
+
+def _trigger_quit_confirm(window) -> str:
+    """Ask the user before destroying while downloads are active.
+
+    Returns:
+      - 'page' if the in-window #quitBtn confirmation dialog was triggered
+      - 'confirmed' if the native fallback dialog confirmed quitting
+      - 'cancelled' if the native fallback dialog was declined or unavailable
+    """
+    try:
+        ev = getattr(window, "evaluate_js", None)
+        if callable(ev):
+            res = ev(
+                "(function(){var b=document.getElementById('quitBtn');"
+                "if(b){b.click();return 'clicked';}return 'missing';})()")
+            if res == "clicked":
+                return "page"
+    except Exception:  # noqa: BLE001 - fall back to native confirmation
+        pass
+    try:
+        confirm = getattr(window, "create_confirmation_dialog", None)
+        if callable(confirm):
+            return "confirmed" if confirm("Quit suravidl", _QUIT_PROMPT_TEXT) else "cancelled"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cancelled"
+
+
+def _request_quit(window, base_url: str | None = None, token: str | None = None,
+                  on_destroy=None) -> bool:
+    """Guard tray Quit against silently killing active downloads.
+
+    Returns True if destruction proceeded, False if deferred to confirmation.
+    """
+    global _QUIT_CONFIRMED
+    url = base_url if base_url is not None else _TRAY.get("base_url")
+    tok = token if token is not None else _TRAY.get("token")
+    active = read_active(url, tok) if (url and tok) else None
+    if active is not None and active > 0:
+        _restore_window(window)
+        outcome = _trigger_quit_confirm(window)
+        if outcome != "confirmed":
+            return False
+    _QUIT_CONFIRMED = True
+    if on_destroy is not None:
+        on_destroy()
+    elif window is not None:
+        window.destroy()
+    return True
+
+
+def _confirmed_destroy(window) -> None:
+    """Destroy the window after an explicit confirmation (or update apply)."""
+    global _QUIT_CONFIRMED
+    _QUIT_CONFIRMED = True
+    window.destroy()
+
+
+def _attach_close_guard(window, base_url: str, token: str) -> None:
+    """Guard OS window close (titlebar ×) when downloads are active."""
+    events = getattr(window, "events", None)
+    if events is None or getattr(events, "closing", None) is None:
+        return
+
+    def _on_closing(*_args):
+        global _QUIT_CONFIRMED
+        if _QUIT_CONFIRMED:
+            return True
+        active = read_active(base_url, token)
+        if active is not None and active > 0:
+            _restore_window(window)
+            outcome = _trigger_quit_confirm(window)
+            if outcome == "confirmed":
+                _QUIT_CONFIRMED = True
+                return True
+            return False
+        return True
+
+    events.closing += _on_closing
+
+
+def _downloads_dir_for_tray(download_dir=None) -> Path:
+    return Path(download_dir or _TRAY.get("download_dir") or (Path.home() / "Downloads"))
 
 
 def _on_main(fn) -> None:
@@ -557,34 +689,26 @@ def _tray_target(Foundation):
 
     class _TrayTarget(Foundation.NSObject):
         def showWindow_(self, _sender):  # noqa: N802 - the objc spelling
-            item = _TRAY.get("item")
-            if item is not None:
-                try:
-                    item.setVisible_(False)
-                except Exception:  # noqa: BLE001
-                    pass
-            appkit = _TRAY.get("AppKit")
-            if appkit is not None:
-                try:
-                    app = appkit.NSApplication.sharedApplication()
-                    app.unhide_(None)
-                    app.activateIgnoringOtherApps_(True)
-                except Exception:  # noqa: BLE001
-                    pass
-            win = _TRAY.get("window")
-            if win is not None:
-                win.show()
+            _restore_window(_TRAY.get("window"))
+
+        def openDownloads_(self, _sender):  # noqa: N802
+            try:
+                _open_folder(_downloads_dir_for_tray())
+            except Exception:  # noqa: BLE001
+                pass
 
         def quitApp_(self, _sender):  # noqa: N802
             win = _TRAY.get("window")
             if win is not None:
-                win.destroy()
+                _request_quit(win)
 
     return _TrayTarget
 
 
-def _install_tray_item(window, AppKit, Foundation):
+def _install_tray_item(window, AppKit, Foundation, download_dir=None):
     """Create the macOS menu-bar item (hidden until the app tucks away)."""
+    if download_dir is not None:
+        _TRAY["download_dir"] = download_dir
     if "item" in _TRAY:
         return _TRAY["item"]
     try:
@@ -607,11 +731,16 @@ def _install_tray_item(window, AppKit, Foundation):
             .initWithTitle_action_keyEquivalent_(
                 "Show suravidl", "showWindow:", "")
         show_item.setTarget_(target)
+        folder_item = AppKit.NSMenuItem.alloc() \
+            .initWithTitle_action_keyEquivalent_(
+                "Open downloads folder", "openDownloads:", "")
+        folder_item.setTarget_(target)
         quit_item = AppKit.NSMenuItem.alloc() \
             .initWithTitle_action_keyEquivalent_(
                 "Quit suravidl", "quitApp:", "")
         quit_item.setTarget_(target)
         menu.addItem_(show_item)
+        menu.addItem_(folder_item)
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         menu.addItem_(quit_item)
         item.setMenu_(menu)
@@ -633,7 +762,7 @@ def _install_tray_item(window, AppKit, Foundation):
         return None
 
 
-def _darwin_minimize_action(window):
+def _darwin_minimize_action(window, download_dir=None):
     """macOS "−": tuck the whole app away; the menu-bar item brings it back."""
 
     def tuck():
@@ -644,7 +773,8 @@ def _darwin_minimize_action(window):
 
         def worker():
             item = (_TRAY.get("item")
-                    or _install_tray_item(window, AppKit, Foundation))
+                    or _install_tray_item(window, AppKit, Foundation,
+                                          download_dir=download_dir))
             if item is not None:
                 item.setVisible_(True)
             # NSApp-level hide, not window.hide(): the Dock icon then
@@ -659,7 +789,7 @@ def _darwin_minimize_action(window):
     return tuck
 
 
-def _make_window_tray(window):
+def _make_window_tray(window, download_dir=None):
     """Windows/Linux: a pystray icon whose menu restores the window."""
     try:
         from PIL import Image
@@ -669,34 +799,43 @@ def _make_window_tray(window):
     icon_file = Path(__file__).parent / "web" / "icon.png"
     if not icon_file.exists():
         return None
+    if download_dir is not None:
+        _TRAY["download_dir"] = download_dir
 
     def on_show(_icon, _item):
+        _restore_window(window)
+
+    def on_folder(_icon, _item):
         try:
-            window.show()
-        except Exception:  # noqa: BLE001 - the window may be gone
+            _open_folder(_downloads_dir_for_tray())
+        except Exception:  # noqa: BLE001
             pass
 
     def on_quit(icon, _item):
-        try:
-            icon.stop()
-        except Exception:  # noqa: BLE001
-            pass
-        window.destroy()
+        def _finish():
+            try:
+                icon.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            window.destroy()
+
+        _request_quit(window, on_destroy=_finish)
 
     menu = pystray.Menu(
         pystray.MenuItem("Show suravidl", on_show, default=True),
+        pystray.MenuItem("Open downloads folder", on_folder),
         pystray.MenuItem("Quit suravidl", on_quit),
     )
     return pystray.Icon("suravidl", Image.open(icon_file), "suravidl", menu)
 
 
-def _tray_minimize_action(window):
+def _tray_minimize_action(window, download_dir=None):
     """Windows/Linux "−": hide the window; the tray icon puts it back."""
 
     def tuck():
         icon = _TRAY.get("icon")
         if icon is None:
-            icon = _make_window_tray(window)
+            icon = _make_window_tray(window, download_dir=download_dir)
             if icon is not None:
                 try:
                     icon.run_detached()
@@ -715,13 +854,13 @@ def _tray_minimize_action(window):
     return tuck
 
 
-def _minimize_action(window, tray_ok=True):
+def _minimize_action(window, tray_ok=True, download_dir=None):
     """The action behind the window's "−" button (v0.38.7)."""
     if not tray_ok:
         return window.minimize
     if sys.platform == "darwin":
-        return _darwin_minimize_action(window)
-    return _tray_minimize_action(window)
+        return _darwin_minimize_action(window, download_dir=download_dir)
+    return _tray_minimize_action(window, download_dir=download_dir)
 
 
 # ---------- the tally (v0.40.6) ----------
@@ -1060,9 +1199,9 @@ def _try_tray(url: str, open_downloads: Path):
         os._exit(0)
 
     menu = pystray.Menu(
-        pystray.MenuItem("Open suravidl", on_open, default=True),
+        pystray.MenuItem("Show suravidl", on_open, default=True),
         pystray.MenuItem("Open downloads folder", on_folder),
-        pystray.MenuItem("Quit", on_quit),
+        pystray.MenuItem("Quit suravidl", on_quit),
     )
     return pystray.Icon("suravidl", Image.open(icon_file), "suravidl", menu)
 
@@ -1240,7 +1379,7 @@ def _make_apply_update_action(window):
                 return (f"the updater could not start "
                         f"({type(e).__name__}): {e}")
             _update_log_trail([f"applier spawned for {staged}"])
-            window.destroy()   # hand the locks back; the chain does the rest
+            _confirmed_destroy(window)   # hand the locks back; the chain does the rest
             return True
 
         if sys.platform == "darwin":
@@ -1261,7 +1400,7 @@ def _make_apply_update_action(window):
                                  stderr=subprocess.DEVNULL)
             except Exception:  # noqa: BLE001
                 return False
-            window.destroy()   # the script waits for this pid to go
+            _confirmed_destroy(window)   # the script waits for this pid to go
             # the belt to the script's suspenders (v0.46.3 "the comeback"):
             # if threads outlive the window and this process lingers, the
             # swap would wait its bounded time and then reopen into a live
@@ -1404,9 +1543,12 @@ def main() -> None:
 
                 _on_main(_activate)
 
+        _TRAY.update(base_url=url, token=token, download_dir=args.download_dir)
+        _attach_close_guard(window, url, token)
         actions = {"minimize": _minimize_action(window,
-                                                tray_ok=not args.no_tray),
-                   "quit": window.destroy,
+                                                tray_ok=not args.no_tray,
+                                                download_dir=args.download_dir),
+                   "quit": lambda: _confirmed_destroy(window),
                    "focus": _focus_window,
                    "reveal": _open_folder, "pick_file": _pick_file,
                    "pick_folder": _pick_folder,

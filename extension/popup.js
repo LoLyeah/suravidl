@@ -1167,6 +1167,7 @@ const STATE_WORD = {
   merging: "Finalizing",
   completed: "Done",
   failed: "Failed",
+  error: "Failed",
   stopped: "Stopped",
   cancelled: "Cancelled",
   paused: "Paused",
@@ -1207,15 +1208,39 @@ function renderRecent(rec) {
   }
 }
 
+function openSuravidl() {
+  const base = ENGINE_BASE;
+  if (!base) return;
+  if (api && api.tabs && typeof api.tabs.create === "function") {
+    api.tabs.create({ url: base });
+  } else if (typeof window !== "undefined" && typeof window.open === "function") {
+    window.open(base, "_blank", "noopener");
+  }
+}
+
 function setEngine(state) {
   const chip = $("engine");
   if (state && state.ok) {
+    ENGINE_BASE = String(state.url || ENGINE_BASE || "").replace(/\/$/, "");
     chip.className = "engine ok";
+    chip.disabled = false;
+    chip.title = t("Open suravidl");
+    if (chip.setAttribute) chip.setAttribute("aria-label", t("Open suravidl"));
     $("engineText").textContent = t("engine ready");
   } else {
     chip.className = "engine down";
+    chip.disabled = true;
+    chip.title = "";
+    if (chip.setAttribute) chip.setAttribute("aria-label", t("not running"));
     $("engineText").textContent = t("not running");
   }
+}
+
+const engineChip = $("engine");
+if (engineChip) {
+  engineChip.onclick = () => {
+    if (ENGINE_BASE) openSuravidl();
+  };
 }
 
 const opts = $("optsLink");

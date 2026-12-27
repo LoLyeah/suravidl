@@ -86,14 +86,26 @@ class EngineService : Service() {
         val pageKey = prefs.getString("page_key", null) ?: UUID.randomUUID().toString().also {
             prefs.edit().putString("page_key", it).apply()
         }
-        // The notification's Cancel action re-enters here (v0.47.28). It must
-        // run before the engineStarted guard: a running service still has to
-        // answer it, and it must never restart the engine.
-        if (intent?.action == ACTION_CANCEL) {
-            intent.getStringExtra(EXTRA_JOB_ID)?.takeIf { it.isNotBlank() }?.let { id ->
-                thread(name = "cancel-job") { cancelJob(id) }
+        // Notification actions re-enter here (v0.47.28+). They must run before
+        // the engineStarted guard: a running service still has to answer them,
+        // and they must never restart the engine.
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                intent.getStringExtra(EXTRA_JOB_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+                    thread(name = "cancel-job") { cancelJob(id) }
+                }
+                return START_STICKY
             }
-            return START_STICKY
+            ACTION_PAUSE -> {
+                intent.getStringExtra(EXTRA_JOB_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+                    thread(name = "pause-job") { pauseJob(id) }
+                }
+                return START_STICKY
+            }
+            ACTION_QUIT -> {
+                quitService()
+                return START_NOT_STICKY
+            }
         }
         if (engineStarted) return START_STICKY       // one engine per process
         engineStarted = true
@@ -133,6 +145,7 @@ class EngineService : Service() {
                     .callAttr("start_server", dl.absolutePath, token, ENGINE_PORT,
                               db.absolutePath, null, pageKey)
                 awaitEngine()
+                syncSettingsPrefs()
                 updateCount()
             } catch (t: Throwable) {
                 engineError = t.stackTraceToString()
@@ -365,6 +378,85 @@ class EngineService : Service() {
     private fun etaText(sec: Long): String =
         if (sec <= 0 || sec > 86400) "" else String.format(Locale.US, "%d:%02d left", sec / 60, sec % 60)
 
+    private fun syncSettingsPrefs() {
+        try {
+            val c = URL("http://127.0.0.1:$ENGINE_PORT/settings").openConnection()
+                as HttpURLConnection
+            try {
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.connectTimeout = 2000
+                val json = JSONObject(c.inputStream.bufferedReader().readText())
+                val lang = if (json.optString("language", "en") == "id") "id" else "en"
+                val theme = json.optString("theme", "dark")
+                getSharedPreferences("engine", MODE_PRIVATE).edit()
+                    .putString("language", lang)
+                    .putString("theme", theme)
+                    .apply()
+            } finally {
+                c.disconnect()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun isIndonesian(): Boolean =
+        getSharedPreferences("engine", MODE_PRIVATE).getString("language", "en") == "id"
+
+    private fun quitService() {
+        polling = false
+        releaseWakeLock()
+        try {
+            CookieVault.lockSession(this)
+        } catch (_: Throwable) {
+        }
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
+        NotificationManagerCompat.from(this).cancel(NOTIF_ID)
+        stopSelf()
+        hostActivity?.get()?.let { act ->
+            try {
+                act.runOnUiThread { act.finishAndRemoveTask() }
+            } catch (_: Throwable) {
+            }
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 150)
+    }
+
+    private fun pauseJob(id: String) {
+        try {
+            val c = URL("http://127.0.0.1:$ENGINE_PORT/jobs/$id/pause").openConnection()
+                as HttpURLConnection
+            c.requestMethod = "POST"
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.connectTimeout = 3000
+            c.readTimeout = 3000
+            c.responseCode      // run it; the body does not matter here
+            c.disconnect()
+        } catch (t: Throwable) {
+            Log.w(SuravidlApp.TAG, "pause from the notification failed", t)
+        }
+        updateCount()
+    }
+
+    private fun pauseIntent(id: String): PendingIntent =
+        PendingIntent.getService(
+            this, 12,
+            Intent(this, EngineService::class.java)
+                .setAction(ACTION_PAUSE)
+                .putExtra(EXTRA_JOB_ID, id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun quitIntent(): PendingIntent =
+        PendingIntent.getService(
+            this, 13,
+            Intent(this, EngineService::class.java)
+                .setAction(ACTION_QUIT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
     private fun cancelJob(id: String) {
         try {
             val c = URL("http://127.0.0.1:$ENGINE_PORT/jobs/$id/cancel").openConnection()
@@ -390,9 +482,10 @@ class EngineService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** A download in progress, in the shade: how far, how fast, how long, and
-     *  a way to stop it without opening the app. */
+     *  ways to pause or stop it without opening the app. */
     private fun buildProgress(jobs: List<JobBit>): android.app.Notification {
         val j = jobs.first()
+        val isId = isIndonesian()
         val bits = ArrayList<String>(3)
         if (j.pct > 0) bits.add("${j.pct}%")
         speedText(j.speed).takeIf { it.isNotEmpty() }?.let { bits.add(it) }
@@ -409,7 +502,8 @@ class EngineService : Service() {
             if (j.pct > 0 && j.status != "merging") setProgress(100, j.pct, false)
             else setProgress(0, 0, true)
             setContentIntent(openAppIntent())
-            addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent(j.id))
+            addAction(android.R.drawable.ic_media_pause, if (isId) "Jeda" else "Pause", pauseIntent(j.id))
+            addAction(android.R.drawable.ic_menu_close_clear_cancel, if (isId) "Batal" else "Cancel", cancelIntent(j.id))
             notifLogo?.let { setLargeIcon(it) }
         }
         return try {
@@ -436,7 +530,8 @@ class EngineService : Service() {
         } else {
             when {
                 jobs == null -> buildNotification("starting engine…", openApp = true)
-                jobs.isEmpty() -> buildNotification("engine running — no active downloads", openApp = true)
+                jobs.isEmpty() -> buildNotification(
+                    "engine running — no active downloads", openApp = true, allowQuit = true)
                 else -> buildProgress(jobs)
             }
         }
@@ -454,13 +549,22 @@ class EngineService : Service() {
      * go foreground in time, and the v0.39.6 build died exactly so on both
      * emulators (ForegroundServiceDidNotStartInTimeException).
      */
-    private fun buildNotification(text: String, openApp: Boolean): android.app.Notification {
+    private fun buildNotification(
+        text: String, openApp: Boolean, allowQuit: Boolean = false
+    ): android.app.Notification {
+        val isId = isIndonesian()
         fun dressy() = NotificationCompat.Builder(this, CHANNEL).apply {
             setContentTitle("suravidl")
             setContentText(text)
             setOngoing(true)
             notifLogo?.let { setLargeIcon(it) }
             if (openApp) setContentIntent(openAppIntent())
+            if (allowQuit) {
+                addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    if (isId) "Keluar" else "Quit",
+                    quitIntent())
+            }
         }
         return try {
             dressy().setSmallIcon(R.drawable.ic_stat_suravidl).build()
@@ -543,9 +647,22 @@ class EngineService : Service() {
         const val CHANNEL = "downloads"
         const val NOTIF_ID = 1
 
-        /** The notification's Cancel action; handled before the engine guard. */
+        /** Notification actions; handled before the engine guard. */
         const val ACTION_CANCEL = "com.suravidl.app.CANCEL_JOB"
+        const val ACTION_PAUSE = "com.suravidl.app.PAUSE_JOB"
+        const val ACTION_QUIT = "com.suravidl.app.QUIT_APP"
         const val EXTRA_JOB_ID = "job_id"
+
+        @Volatile
+        private var hostActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+        fun registerHostActivity(activity: android.app.Activity) {
+            hostActivity = java.lang.ref.WeakReference(activity)
+        }
+
+        fun unregisterHostActivity(activity: android.app.Activity) {
+            if (hostActivity?.get() === activity) hostActivity = null
+        }
 
         /** How many ticks a failing Gallery/Music copy gets before the app
          *  stops trying (and says so once in the log). */

@@ -2006,6 +2006,129 @@ ok(/\.pickline input:checked::after \{[\s\S]{0,220}?border-left: 2px solid[\s\S]
   }
 }
 
+// — UX2-01: failed ("error") jobs label as Failed, missing ID strings, header pill door —
+{
+  const popupHtml = readFileSync(join(here, "popup.html"), "utf8");
+  const popupCss = readFileSync(join(here, "popup.css"), "utf8");
+  ok(/\.recent-row\.st-error\s+\.rdot/.test(popupCss) && /background:\s*var\(--err\)/.test(popupCss),
+     "UX2-01: popup.css styles .recent-row.st-error .rdot with var(--err)");
+  ok(/<button[^>]*class="engine"[^>]*id="engine"/.test(popupHtml),
+     "UX2-01: header engine pill is an interactive <button>");
+
+  // Missing Indonesian keys in i18n.js
+  const idChecks = [
+    ["{n} audio", "{n} audio"],
+    ["Hide the separate streams", "Sembunyikan stream terpisah"],
+    ["Show the {n} separate streams", "Tampilkan {n} stream terpisah"],
+    ["Open suravidl", "Buka suravidl"],
+  ];
+  for (const [en, id] of idChecks) {
+    const idDict = new Function("const navigator = { language: 'id-ID' };\n" + i18nSrc + "\nreturn t;")();
+    ok(idDict(en, { n: 3 }) === id.replace("{n}", "3"),
+       `UX2-01: i18n ID translates "${en}"`);
+  }
+
+  // Runtime check: STATE_WORD.error -> "Failed" and clicking #engine opens ENGINE_BASE
+  const mkNode = (tag) => {
+    const n = {
+      tagName: tag || "div",
+      className: "",
+      textContent: "",
+      hidden: false,
+      disabled: false,
+      title: "",
+      children: [],
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      getAttribute(k) { return this.attrs[k]; },
+      append(...cs) { this.children.push(...cs); },
+      onclick: null,
+    };
+    return n;
+  };
+  const nodeMap = {
+    engine: mkNode("button"),
+    engineText: mkNode("span"),
+    found: mkNode("section"),
+    empty: mkNode("section"),
+    down: mkNode("section"),
+    oldext: mkNode("section"),
+    oldextHead: mkNode("h1"),
+    oldextSay: mkNode("p"),
+    oldextHint: mkNode("p"),
+    token: mkNode("section"),
+    tokenOpts: mkNode("button"),
+    recent: mkNode("section"),
+    recentList: mkNode("div"),
+    pagedoor: mkNode("div"),
+    pagedl: mkNode("button"),
+    pagelinks: mkNode("section"),
+    pagelinksChecking: mkNode("p"),
+    pagelinksList: mkNode("div"),
+    retry: mkNode("button"),
+    rescan: mkNode("button"),
+    optsLink: mkNode("a"),
+    ver: mkNode("span"),
+  };
+  const openedTabs = [];
+  const savedDoc = globalThis.document;
+  const savedBrowser = globalThis.browser;
+  const savedChrome = globalThis.chrome;
+  globalThis.browser = undefined;
+  globalThis.chrome = {
+    runtime: {
+      getManifest: () => ({ version: "0.5.35" }),
+      openOptionsPage: () => {},
+      sendMessage: async (msg) => {
+        if (msg.type === "engineState") {
+          return { ok: true, hasToken: true, api: 2, version: "0.50.4", url: "http://127.0.0.1:8787/" };
+        }
+        if (msg.type === "recentJobs") {
+          return {
+            ok: true,
+            jobs: [
+              { id: "j1", title: "Broken clip", status: "error", url: "https://example.com/v" },
+              { id: "j2", title: "Legacy fail", status: "failed", url: "https://example.com/v2" },
+            ],
+          };
+        }
+        if (msg.type === "getMedia") return { items: [], poster: "", mse: false };
+        return {};
+      },
+    },
+    tabs: {
+      query: async () => [{ id: 1, url: "https://example.com" }],
+      create: (opts) => { openedTabs.push(opts.url); },
+    },
+  };
+  globalThis.document = {
+    getElementById: (id) => nodeMap[id] || null,
+    createElement: (t) => mkNode(t),
+    querySelector: () => null,
+  };
+  try {
+    new Function(i18nSrc + "\n" + popupSrc)();
+    await settle();
+    await settle();
+    const rows = nodeMap.recentList.children;
+    ok(rows.length === 2, "UX2-01: recentList renders both error and failed jobs");
+    ok(rows[0].className === "recent-row st-error" && rows[0].children[2].textContent === "Failed",
+       "UX2-01: status 'error' renders class st-error and label 'Failed' (not 'Queued')");
+    ok(rows[1].className === "recent-row st-failed" && rows[1].children[2].textContent === "Failed",
+       "UX2-01: status 'failed' continues to render 'Failed'");
+    ok(nodeMap.engine.disabled === false && nodeMap.engine.title === "Open suravidl" &&
+       nodeMap.engine.getAttribute("aria-label") === "Open suravidl",
+       "UX2-01: ready engine pill is enabled with Open suravidl tooltip and aria-label");
+    nodeMap.engine.onclick();
+    ok(openedTabs.length === 1 && openedTabs[0] === "http://127.0.0.1:8787",
+       "UX2-01: clicking ready engine pill opens ENGINE_BASE via tabs.create");
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.browser = savedBrowser;
+    globalThis.chrome = savedChrome;
+  }
+}
+
 if (failures.length) {
   console.error("extension runtime: FAILED");
   for (const f of failures) console.error(" - " + f);

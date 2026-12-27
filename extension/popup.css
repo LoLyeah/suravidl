@@ -80,7 +80,11 @@ header { display: flex; align-items: center; gap: 8px; }
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 9px 3px 8px; border-radius: 999px;
   background: var(--glass-bg); border: 1px solid var(--line);
-  font-size: 11px; color: var(--muted);
+  font: inherit; font-size: 11px; color: var(--muted); cursor: default;
+}
+.engine.ok { cursor: pointer; }
+@media (hover: hover) {
+  .engine.ok:hover { background: var(--glass-bg-strong); border-color: rgba(232, 236, 240, .22); }
 }
 .led { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .engine.ok .led { background: var(--ok); box-shadow: 0 0 6px rgba(78, 207, 131, .6); }
@@ -301,7 +305,8 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
 .recent-row.st-downloading .rdot { background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
 .recent-row.st-merging .rdot { background: var(--accent); }
 .recent-row.st-completed .rdot { background: var(--ok); }
-.recent-row.st-failed .rdot { background: var(--err); }
+.recent-row.st-failed .rdot,
+.recent-row.st-error .rdot { background: var(--err); }
 .recent-row.st-queued .rdot { background: var(--muted); }
 .rname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rstate { margin-left: auto; flex: none; font-size: 11px; color: var(--dim); }
