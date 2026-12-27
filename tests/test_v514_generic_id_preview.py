@@ -474,3 +474,13 @@ console.log("OK");
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     assert "OK" in proc.stdout
+
+
+def test_android_instrumentation_expects_the_hashed_direct_link_names():
+    """The on-device download tests follow the generic-url-id change too."""
+    adir = Path(__file__).resolve().parents[1] / "android/app/src/androidTest/java/com/suravidl/app"
+    eng = (adir / "EngineDownloadTest.kt").read_text(encoding="utf-8")
+    aud = (adir / "AudioPresetTest.kt").read_text(encoding="utf-8")
+    assert "tiny [tiny].mp4" not in eng
+    assert "tone [tone].mp3" not in aud
+    assert "[0-9a-f]{12}" in eng and "[0-9a-f]{12}" in aud

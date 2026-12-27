@@ -46,7 +46,10 @@ class AudioPresetTest {
         }
         assertEquals("engine error: $error", "completed", status)
 
-        val f = File(dir, "tone [tone].mp3")
+        // Direct links carry a 12-hex source-URL id now (not "tone")
+        val f = dir.listFiles { file ->
+            file.name.matches(Regex("tone \\[[0-9a-f]{12}\\]\\.mp3"))
+        }?.firstOrNull() ?: File(dir, "tone [<hash>].mp3")
         assertTrue("converted mp3 missing: $f", f.exists())
         assertTrue("converted mp3 too small: ${f.length()}", f.length() > 1000)
         val head = f.readBytes().take(3)

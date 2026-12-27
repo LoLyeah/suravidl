@@ -40,7 +40,10 @@ class EngineDownloadTest {
         }
         assertEquals("completed", status)
 
-        val f = File(dir, "tiny [tiny].mp4")
+        // Direct links carry a 12-hex source-URL id now (not "tiny")
+        val f = dir.listFiles { file ->
+            file.name.matches(Regex("tiny \\[[0-9a-f]{12}\\]\\.mp4"))
+        }?.firstOrNull() ?: File(dir, "tiny [<hash>].mp4")
         assertTrue("downloaded file missing or empty: $f", f.exists() && f.length() > 1000)
     }
 }
