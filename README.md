@@ -14,6 +14,8 @@ extension, desktop app, Android app. It downloads anything yt-dlp understands
 [![mozilla add-on](https://img.shields.io/amo/v/suravidl.svg)](https://addons.mozilla.org/en-US/firefox/addon/suravidl/)
 [![chrome web store](https://img.shields.io/badge/chrome%20web%20store-suravidl-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/suravidl/akllhdboeienonojebagehplgigjfkep)
 
+[![Buy me a Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/lolyeah)
+
 [releases](https://github.com/LoLyeah/suravidl/releases/latest) ·
 history: [docs/PLAN-full-ytdlp.md](docs/PLAN-full-ytdlp.md) ·
 next: [docs/PLAN-next-features.md](docs/PLAN-next-features.md) ·
